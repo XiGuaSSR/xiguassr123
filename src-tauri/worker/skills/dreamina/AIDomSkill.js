@@ -30,26 +30,130 @@ class AIDomSkill extends Skill {
              const shot = shots[i];
              
              console.log(`\n🎯 AI 接受第 ${i+1} 个分镜任务...`);
-             console.log(`\n▶️ 正在校验页面环境并配置生成参数...`);
              
-             const objective = `这是一次视频生成分镜任务，你需要依次完成以下目标（如果当前页面已经满足了某一项，就无需重复操作）：
-1. 确保当前处于 "AI Video" 创作模式（如果你看到视频比例设置如 16:9，就说明已经在 AI Video 模式；否则请点击页面中央的 "AI Video" 大卡片，绝对不要点左侧或顶部导航栏）。
-2. 确保视频比例设置为: ${data.config.ratio || '16:9'}。
-3. 确保生成时长设置为: ${data.config.duration || '5s'}。
-4. 找到底部的核心富文本输入区（提示语为 "Upload up to 12 references..." 或类似文本框），输入提示词: "${shot.prompt}"。
-5. 点击输入框右侧的 "Generate" 或 "生成" 按钮进行提交。
-
-注意：你可以一次性返回多条需要按顺序执行的动作！如果你发现有些操作需要等网页加载新元素（比如切换模式后），你可以先只返回点击模式的动作；如果你发现各种设置都已经就绪，你可以直接同时返回填写提示词和点击生成的动作，并在最后附加一个 done 动作。`;
-
-             await this._runDOMLoop(page, openai, aiConfig.model, objective);
+             console.log(`\n▶️ [极速生成链路] 开始物理注入配置与提示词...`);
              
-             console.log(`✅ [${shot.uuid}] 分镜参数注入并提交完毕！`);
-             await page.waitForTimeout(15000);
+             // 1. 先确保切换到了 AI Video 模式
+             await this._fastPhysicalJump(page);
+             
+             // 2. 物理极速配置：设置比例、时长，并注入提示词和点击生成！
+             const success = await this._fastPhysicalExecute(page, shot, data.config);
+             
+             if (success) {
+                 console.log(`✅ [${shot.uuid}] 极速物理注入完毕！无需大模型介入！`);
+             } else {
+                 console.log(`⚠️ 物理注入遇到异常，正在呼叫大模型兜底...`);
+                 // 这里保留原来的大模型代码作为备胎（如果 UI 大改了，物理点击失效，大模型会站出来）
+                 const objective = `这是一次视频生成任务，你需要完成：
+1. 确保处于 AI Video 模式。2. 设置比例为 ${data.config.ratio || '16:9'}。3. 时长为 ${data.config.duration || '5s'}。
+4. 在核心输入区输入提示词: "${shot.prompt}"。5. 点击向上箭头生成按钮。最后返回 done。`;
+                 await this._runDOMLoop(page, openai, aiConfig.model, objective);
+             }
+             
+             // 3. 动态校验任务进入后台队列
+             console.log(`⏳ 等待任务进入后台队列...`);
+             await Promise.race([
+                 page.waitForSelector('.generating, .progress, [class*="success"]', { timeout: 4000 }).catch(() => {}),
+                 page.waitForTimeout(4000)
+             ]);
         }
     }
 
+    async _fastPhysicalExecute(page, shot, config) {
+        try {
+            // 1. 设置视频比例
+            const targetRatio = config.ratio || '16:9';
+            // 放弃 exact: true，因为前面有个 SVG 图标，可能会带入隐形空格
+            const hasTargetRatio = await page.getByText(targetRatio).filter({ visible: true }).first().isVisible({ timeout: 500 }).catch(() => false);
+            if (!hasTargetRatio) {
+                console.log(`👉 调整视频比例为: ${targetRatio}...`);
+                // 用正则粗略匹配当前展示的比例
+                const currentRatioBtn = page.getByText(/16:9|9:16|1:1|4:3|3:4|21:9/).filter({ visible: true }).first();
+                if (await currentRatioBtn.isVisible({ timeout: 500 }).catch(()=>false)) {
+                    await currentRatioBtn.click({ force: true });
+                    await page.waitForTimeout(600);
+                    // 点击弹窗里的目标比例。弹窗是在点击后新生成的，所以通常在 DOM 树的最后，用 last() 必定能点中！
+                    // 放弃 role="option" 判断，因为截图显示这是一个完全自定义的卡片弹窗
+                    const ratioOption = page.getByText(targetRatio).filter({ visible: true }).last();
+                    await ratioOption.click({ force: true });
+                    await page.waitForTimeout(500);
+                }
+            } else {
+                console.log(`👉 视频比例已经是 ${targetRatio}，无需调整。`);
+            }
+
+            // 2. 设置生成时长
+            const targetDuration = config.duration || '5s';
+            const hasTargetDuration = await page.getByText(targetDuration).filter({ visible: true }).first().isVisible({ timeout: 500 }).catch(() => false);
+            if (!hasTargetDuration) {
+                console.log(`👉 调整视频时长为: ${targetDuration}...`);
+                const currentDurationBtn = page.getByText(/3s|4s|5s|6s|10s|15s/).filter({ visible: true }).first();
+                if (await currentDurationBtn.isVisible({ timeout: 500 }).catch(()=>false)) {
+                    await currentDurationBtn.click({ force: true });
+                    await page.waitForTimeout(600);
+                    const durationOption = page.getByText(targetDuration).filter({ visible: true }).last();
+                    await durationOption.click({ force: true });
+                    await page.waitForTimeout(500);
+                }
+            } else {
+                console.log(`👉 视频时长已经是 ${targetDuration}，无需调整。`);
+            }
+
+            // 3. 注入提示词
+            console.log(`👉 注入画面提示词...`);
+            const editor = page.locator('[contenteditable="true"], textarea').filter({ visible: true }).last();
+            await editor.click({ force: true });
+            
+            // 物理清空已有文本 (Ctrl+A, Backspace) 并注入新文本
+            await page.keyboard.press('Control+A');
+            await page.keyboard.press('Backspace');
+            await page.waitForTimeout(100);
+            await editor.fill(shot.prompt);
+            await page.waitForTimeout(800); // 稍微等一下防止 React state 没同步
+
+            // 4. 点击生成按钮 (寻找最后一个带有 SVG 的按钮)
+            console.log(`👉 戳生成按钮！`);
+            // Dreamina 的提交按钮通常是输入框旁边的最后一个可用按钮，且往往包含 SVG 图标
+            const submitBtn = page.locator('button').filter({ has: page.locator('svg') }).last();
+            await submitBtn.click({ force: true });
+            
+            return true;
+        } catch (e) {
+            console.error(`💥 物理注入中途失败，可能是 UI 变动:`, e);
+            return false;
+        }
+    }
+
+    async _fastPhysicalJump(page) {
+        console.log(`\n▶️ [物理极速跳过] 正在盲点越过模式选择屏障...`);
+        try {
+            // 强行把滚动条拉回最顶部！防止刚才关弹窗时焦点错乱导致的页面意外滚动
+            await page.evaluate(() => window.scrollTo(0, 0)).catch(()=>{});
+            await page.waitForTimeout(300);
+
+            // 判断是否已经有比例配置，如果没有才去切换模式
+            const hasRatio = await page.getByText('16:9').first().isVisible({ timeout: 500 }).catch(() => false);
+            if (!hasRatio) {
+                console.log(`👉 精确打击 "AI Agent" 专属下拉框组件...`);
+                // 利用 role="combobox" 绝对精准定位下拉框，避免点击到卡片
+                const combobox = page.locator('div[role="combobox"]').filter({ hasText: 'AI Agent' }).first();
+                await combobox.click({ force: true, delay: 50 }).catch(() => {});
+                await page.waitForTimeout(800); // 等待下拉框展开动画
+                
+                console.log(`👉 精确打击下拉列表里的 "AI Video" 选项...`);
+                // 只有真正的下拉菜单选项才会带有 role="option" (这也是绝大多数前端 UI 库如 Arco, AntD 的标准实现)
+                // 这样能 100% 避开中间的那个巨大卡片
+                const optionBtn = page.locator('div[role="option"], li[role="option"], .lv-select-option').filter({ hasText: 'AI Video' }).first();
+                await optionBtn.click({ force: true, delay: 50 }).catch(() => {});
+                await page.waitForTimeout(1500); // 等待 React 瞬间把底部的比例和输入框刷新出来
+            } else {
+                console.log(`👉 已检测到比例配置面板，不需要跳过！`);
+            }
+        } catch (e) {}
+    }
+
     async _runDOMLoop(page, openai, model, objective) {
-        let maxSteps = 15;
+        let maxSteps = 8;
         let step = 0;
 
         while (step < maxSteps) {
@@ -134,10 +238,10 @@ You MUST reply ONLY with a valid JSON object matching this exact schema:
                         await targetLocator.pressSequentially(act.text, { delay: 20 });
                     }
                     // 给 React/Vue 渲染页面的时间
-                    await page.waitForTimeout(1500); 
+                    await page.waitForTimeout(800); 
                 } catch (err) {
                     console.error(`💥 DOM 原生操作被阻断: 节点 ID [${act.id}] 无法交互，正在跳过...`);
-                    await page.waitForTimeout(500);
+                    await page.waitForTimeout(300);
                 }
             }
             

@@ -9,6 +9,7 @@
     "fs:default",
     "dialog:default",
     "shell:default",
+    "shell:allow-kill",
     "store:default",
     "os:default",
     "log:default",
