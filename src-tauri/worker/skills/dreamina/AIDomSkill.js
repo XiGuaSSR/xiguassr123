@@ -82,11 +82,11 @@ class AIDomSkill extends Skill {
                 console.log(`👉 视频比例已经是 ${targetRatio}，无需调整。`);
             }
 
-            // 2. 设置生成时长
-            const targetDuration = config.duration || '5s';
+            // 2. 设置生成时长（优先使用分镜自带时长，其次用全局配置）
+            const targetDuration = shot.duration || config.duration || '5s';
             const hasTargetDuration = await page.getByText(targetDuration).filter({ visible: true }).first().isVisible({ timeout: 500 }).catch(() => false);
             if (!hasTargetDuration) {
-                console.log(`👉 调整视频时长为: ${targetDuration}...`);
+                console.log(`👉 调整视频时长为: ${targetDuration}（${shot.duration ? '分镜指定' : '全局默认'}）...`);
                 const currentDurationBtn = page.getByText(/3s|4s|5s|6s|10s|15s/).filter({ visible: true }).first();
                 if (await currentDurationBtn.isVisible({ timeout: 500 }).catch(()=>false)) {
                     await currentDurationBtn.click({ force: true });

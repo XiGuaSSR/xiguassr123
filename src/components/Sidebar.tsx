@@ -145,18 +145,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <option value="1:1">1:1</option>
               </select>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-gray-400">生成时长</span>
-              <select 
-                value={config.duration}
-                onChange={(e) => setConfig({...config, duration: e.target.value})}
-                className="w-20 bg-[#23232f] border border-[#333340] rounded px-2 py-1 text-gray-200 outline-none text-right"
-              >
-                {[4,5,6,7,8,9,10,11,12,13,14,15].map(s => (
-                  <option key={s} value={`${s}s`}>{s}s</option>
-                ))}
-              </select>
-            </div>
           </div>
         </div>
 

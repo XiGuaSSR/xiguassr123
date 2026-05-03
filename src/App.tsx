@@ -124,7 +124,12 @@ export default function App() {
       if (selected) {
         const filePath = selected as string;
         const fileContent = await readTextFile(filePath);
-        const parsed = JSON.parse(fileContent);
+        // 容错：去掉尾部逗号、注释等常见 JSON 语法错误
+        const sanitized = fileContent
+          .replace(/\/\/.*$/gm, '')          // 去掉单行注释
+          .replace(/\/\*[\s\S]*?\*\//g, '')  // 去掉多行注释
+          .replace(/,\s*([\]}])/g, '$1');    // 去掉尾部逗号
+        const parsed = JSON.parse(sanitized);
         
         let importedShots: IShot[] = [];
         
@@ -135,12 +140,13 @@ export default function App() {
           } else if (item.imagePath) {
             paths = [item.imagePath];
           }
-          
+          const seq = item.sequence || index + 1;
           return {
-            uuid: item.uuid || `UUID_${index + 1}`,
-            sequence: item.sequence || index + 1,
+            uuid: item.uuid || `shot_${String(seq).padStart(3, '0')}`,
+            sequence: seq,
             imagePaths: paths,
             characters: Array.isArray(item.characters) ? item.characters : [],
+            duration: item.duration || undefined,
             prompt: item.prompt || '',
             status: 'pending'
           };
@@ -409,6 +415,8 @@ export default function App() {
         shots={shots} 
         onImport={handleImportJSON} 
         onGenerateSingle={handleGenerateSingle}
+        onDeleteShot={(uuid) => setShots(prev => prev.filter(s => s.uuid !== uuid))}
+        onClearShots={() => setShots([])}
         isRunning={isRunning}
       />
 

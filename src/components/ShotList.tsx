@@ -32,10 +32,12 @@ interface ShotListProps {
   shots: IShot[];
   onImport: () => void;
   onGenerateSingle: (shot: IShot) => void;
+  onDeleteShot: (uuid: string) => void;
+  onClearShots: () => void;
   isRunning: boolean;
 }
 
-export const ShotList: React.FC<ShotListProps> = ({ shots, onImport, onGenerateSingle, isRunning }) => {
+export const ShotList: React.FC<ShotListProps> = ({ shots, onImport, onGenerateSingle, onDeleteShot, onClearShots, isRunning }) => {
   return (
     <div className="w-[450px] flex flex-col bg-[#16161f] shrink-0">
       <div className="p-4 border-b border-[#2a2a35] flex justify-between items-center bg-[#1a1a24]">
@@ -47,7 +49,10 @@ export const ShotList: React.FC<ShotListProps> = ({ shots, onImport, onGenerateS
           <button className="text-gray-400 hover:text-white px-2 py-1 rounded flex items-center text-xs transition-colors">
             <CheckCircle className="w-3 h-3 mr-1" /> 检测状态
           </button>
-          <button className="text-red-400 hover:text-red-300 px-2 py-1 rounded flex items-center text-xs transition-colors">
+          <button 
+            onClick={onClearShots}
+            className="text-red-400 hover:text-red-300 px-2 py-1 rounded flex items-center text-xs transition-colors"
+          >
             <Trash2 className="w-3 h-3 mr-1" /> 删除选中
           </button>
           <button 
@@ -90,7 +95,10 @@ export const ShotList: React.FC<ShotListProps> = ({ shots, onImport, onGenerateS
                     </div>
                     <div className="flex-1">
                       <h3 className="text-sm font-semibold text-gray-200 mb-1 flex items-center">
-                        {shot.sequence}. shots_{String(shot.sequence).padStart(3, '0')}.json
+                        分镜 {shot.sequence}
+                        {shot.duration && (
+                          <span className="ml-2 text-[10px] bg-blue-500/20 text-blue-400 px-1.5 py-0.5 rounded font-normal">{shot.duration}</span>
+                        )}
                       </h3>
                       <div className="text-[11px] text-gray-400 leading-relaxed line-clamp-3">
                         {shot.prompt}
@@ -101,7 +109,10 @@ export const ShotList: React.FC<ShotListProps> = ({ shots, onImport, onGenerateS
                     <button className="flex-1 border border-green-500/30 text-green-400 hover:bg-green-500/10 py-1.5 rounded text-xs font-medium transition-colors flex items-center justify-center">
                       <Download className="w-3 h-3 mr-1" /> 下载
                     </button>
-                    <button className="px-3 border border-[#333340] text-gray-400 hover:text-red-400 hover:border-red-400/50 py-1.5 rounded text-xs transition-colors flex items-center justify-center">
+                    <button 
+                      onClick={() => onDeleteShot(shot.uuid)}
+                      className="px-3 border border-[#333340] text-gray-400 hover:text-red-400 hover:border-red-400/50 py-1.5 rounded text-xs transition-colors flex items-center justify-center"
+                    >
                       <Trash2 className="w-3 h-3" />
                     </button>
                   </div>

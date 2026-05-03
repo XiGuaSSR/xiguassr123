@@ -3,6 +3,7 @@ export interface IShot {
   sequence?: number;
   imagePaths: string[];
   characters?: string[];  // 与 imagePaths 一一对应的角色名，用于 @mention 引用
+  duration?: string;      // 该分镜的视频时长，如 "3s" "5s" "10s"，优先于全局配置
   prompt: string;
   status: 'pending' | 'running' | 'success' | 'failed';
   optimizedPrompt?: string;
