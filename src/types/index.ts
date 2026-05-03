@@ -17,6 +17,14 @@ export interface IAccount {
   note?: string;
 }
 
+export interface IAiConfig {
+  id?: string;
+  name?: string;
+  apiKey: string;
+  baseURL: string;
+  model: string;
+}
+
 export interface IAppConfig {
   targetAccounts: number;
   threads: number;
@@ -25,4 +33,5 @@ export interface IAppConfig {
   unattended: boolean;
   ratio: string;
   duration: string;
+  aiConfig?: IAiConfig;
 }

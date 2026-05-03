@@ -25,7 +25,7 @@ export const AccountTable: React.FC<AccountTableProps> = ({ accounts, onAddAccou
   };
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 bg-[#16161f] border-r border-[#2a2a35]">
+    <div className="flex flex-col h-full min-w-0 bg-[#16161f]">
       <div className="p-4 border-b border-[#2a2a35] flex justify-between items-center bg-[#1a1a24]">
         <div className="flex items-center space-x-2">
           <h2 className="text-sm font-semibold text-gray-200">达标账号</h2>

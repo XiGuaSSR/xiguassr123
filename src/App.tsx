@@ -4,11 +4,11 @@ import { readTextFile } from '@tauri-apps/plugin-fs';
 import { Command, Child } from '@tauri-apps/plugin-shell';
 import './App.css';
 
-import { IShot, IAccount, IAppConfig } from './types';
+import { IShot, IAccount, IAppConfig, IAiConfig } from './types';
 import { Sidebar } from './components/Sidebar';
 import { AccountTable } from './components/AccountTable';
 import { ShotList } from './components/ShotList';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Terminal } from 'lucide-react';
 import { storeService } from './services/storeService';
 
 export default function App() {
@@ -19,11 +19,21 @@ export default function App() {
   const [isRunning, setIsRunning] = useState(false);
   const [showWarning, setShowWarning] = useState(false);
 
+  const logsEndRef = useRef<HTMLDivElement>(null);
+
+  // 自动滚动到最新日志
+  useEffect(() => {
+    if (logsEndRef.current) {
+      logsEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [logs]);
+
   // 运行中的子进程引用，用于强制关闭
   const activeProcess = useRef<Child | null>(null);
 
-  // 账号状态
+  // 账号和模型配置状态
   const [accounts, setAccounts] = useState<IAccount[]>([]);
+  const [savedAiConfigs, setSavedAiConfigs] = useState<IAiConfig[]>([]);
 
   // 运行配置状态
   const [config, setConfig] = useState<IAppConfig>({
@@ -34,6 +44,11 @@ export default function App() {
     unattended: true,
     ratio: '16:9',
     duration: '5s',
+    aiConfig: {
+      apiKey: '',
+      baseURL: 'https://api.openai.com/v1',
+      model: 'gpt-4o'
+    }
   });
 
   // 初始加载数据库中的账号
@@ -41,10 +56,19 @@ export default function App() {
     const initStore = async () => {
       try {
         const storedAccounts = await storeService.getAccounts();
+        const storedAiConfigs = await storeService.getAiConfigs();
+        
         setAccounts(storedAccounts);
-        addLog(`成功从本地数据库加载 ${storedAccounts.length} 个账号。`);
+        setSavedAiConfigs(storedAiConfigs);
+        
+        // 如果有保存的 AI 配置，启动时自动选中第一个
+        if (storedAiConfigs.length > 0) {
+          setConfig(prev => ({ ...prev, aiConfig: storedAiConfigs[0] }));
+        }
+        
+        addLog(`成功从本地数据库加载 ${storedAccounts.length} 个账号, ${storedAiConfigs.length} 个 AI 配置。`);
       } catch (err) {
-        addLog(`加载账号失败: ${String(err)}`);
+        addLog(`加载本地数据失败: ${String(err)}`);
       }
     };
     initStore();
@@ -189,6 +213,15 @@ export default function App() {
         shots: shotsToRun
       };
 
+      if (!config.aiConfig || !config.aiConfig.apiKey) {
+        addLog("❌ 启动阻断：未配置或未选中大模型 API Key！本系统已全面升级为纯净大模型驱动，不再支持脆弱的旧版硬编码模式。请在左侧选择模型并确保填入 Key。");
+        setIsRunning(false);
+        setShots(prev => prev.map(s => s.status === 'running' ? { ...s, status: 'failed' } : s));
+        return;
+      } else {
+        addLog(`✅ 配置校验通过：正在使用大模型 [${config.aiConfig.model}] 发起自动化驾驶...`);
+      }
+
       // 转换为 Base64，避免 Windows CMD 下传参时的双引号/换行符转义问题
       const base64Payload = btoa(encodeURIComponent(JSON.stringify(payload)));
 
@@ -314,15 +347,61 @@ export default function App() {
         progressPercent={progressPercent} 
         config={config}
         setConfig={setConfig}
+        onAddLog={addLog}
+        savedAiConfigs={savedAiConfigs}
+        setSavedAiConfigs={setSavedAiConfigs}
+        onClearLogs={() => setLogs([])}
       />
 
-      {/* 中间账号列表 */}
-      <AccountTable 
-        accounts={accounts} 
-        onAddAccount={handleAddAccount} 
-        onDeleteAccount={handleDeleteAccount}
-        onImportAccounts={handleImportAccounts}
-      />
+      {/* 中间区域：上下分屏 */}
+      <div className="flex-1 flex flex-col min-w-0 bg-[#16161f] border-r border-[#2a2a35]">
+        {/* 上半部分：账号列表 (固定最小高度，禁止被挤压) */}
+        <div className="h-[35%] min-h-[250px] shrink-0 flex flex-col border-b border-[#2a2a35]">
+          <AccountTable 
+            accounts={accounts} 
+            onAddAccount={handleAddAccount} 
+            onDeleteAccount={handleDeleteAccount}
+            onImportAccounts={handleImportAccounts}
+          />
+        </div>
+        
+        {/* 下半部分：运行日志 (自适应剩余空间，内部滚动) */}
+        <div className="flex-1 flex flex-col min-h-0 bg-[#111118]">
+          <div className="p-3 border-b border-[#2a2a35] flex items-center justify-between bg-[#1a1a24] shrink-0">
+            <h2 className="text-sm font-semibold text-gray-200 flex items-center">
+              <Terminal className="w-4 h-4 mr-2" />
+              运行日志
+            </h2>
+            <button 
+              onClick={() => setLogs([])}
+              className="text-xs text-gray-500 hover:text-gray-300 transition-colors"
+            >
+              清空日志
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-4 font-mono text-xs leading-relaxed space-y-1.5 text-gray-400">
+            {logs.map((log, idx) => {
+              let colorClass = 'text-gray-400';
+              if (log.includes('失败') || log.includes('Error') || log.includes('停止') || log.includes('💥') || log.includes('❌')) {
+                colorClass = 'text-red-400';
+              } else if (log.includes('成功') || log.includes('✅') || log.includes('🎉')) {
+                colorClass = 'text-green-400';
+              } else if (log.includes('⚠️')) {
+                colorClass = 'text-yellow-400';
+              } else if (log.includes('⚡') || log.includes('🤖')) {
+                colorClass = 'text-blue-300';
+              }
+
+              return (
+                <div key={idx} className={`${colorClass} break-words`}>
+                  {log}
+                </div>
+              );
+            })}
+            <div ref={logsEndRef} />
+          </div>
+        </div>
+      </div>
 
       {/* 右侧分镜列表 */}
       <ShotList 

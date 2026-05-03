@@ -1,5 +1,5 @@
 import { load } from '@tauri-apps/plugin-store';
-import { IAccount } from '../types';
+import { IAccount, IAiConfig } from '../types';
 
 // tauri plugin store 默认存放路径，可以通过 tauri.conf.json 调整
 const STORE_PATH = 'jimeng_accounts.json';
@@ -41,5 +41,19 @@ export const storeService = {
     const filtered = accounts.filter(a => a.id !== id);
     await this.saveAccounts(filtered);
     return filtered;
+  },
+
+  // 获取所有保存的 AI 模型配置
+  async getAiConfigs(): Promise<IAiConfig[]> {
+    const store = await getStore();
+    const configs = await store.get<IAiConfig[]>('aiConfigs');
+    return configs || [];
+  },
+
+  // 保存所有 AI 模型配置
+  async saveAiConfigs(configs: IAiConfig[]): Promise<void> {
+    const store = await getStore();
+    await store.set('aiConfigs', configs);
+    await store.save();
   }
 };
