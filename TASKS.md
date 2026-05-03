@@ -16,23 +16,18 @@
   - 构建了无缝的 Node.js 侧驱动容器（Worker）。
   - 在 Tauri 层开放 `shell` 权限，通过 React 点击 “开始任务” 按钮即可拉起并控制 Node.js 进程。
   - 构建了进程的标准输出/错误监听器，使底层 Playwright 执行的每一次点击和加载都能直接上抛至前端的 Console 中。
+- [x] **Stage 1 业务逻辑攻坚（Playwright DOM 接管）**：
+  - 完成精细化操纵脚本 (`worker/index.js`)，包含自动登录态维持、高仿真人类行为打字、自动化触发文件上传弹窗。
+  - 为节点交互实现了强壮的 `try/catch` 与重试刷新容错机制。
+- [x] **Stage 2 控制中心增强（前端功能补全）**：
+  - **账号池系统**：利用 `@tauri-apps/plugin-store` 实现了多账号的本地加密持久化存储，并在 UI 中完成增删与切换。
+  - **表单联动传参**：将左侧边栏参数（如并发线程、显示浏览器窗口等）与 Playwright 后台成功打通。
+  - **本地缩略图支持**：注入 `fs:allow-read` 底层权限，利用 Tauri V2 的 `convertFileSrc` 完美突破跨域，在分镜流卡片中直接渲染物理硬盘上的参考图。
 
 ---
 
 ## 🚀 下一步任务 (What's Next)
 
-### 阶段 1：业务逻辑攻坚（Playwright DOM 接管）
-- [ ] **精细化操纵**：修改 `src-tauri/worker/index.js`，基于 Seedance 网站实际的 DOM 选择器，实现**自动登录态维持**（检测元素）、**文本框聚焦填充**、**自动化触发文件上传弹窗及输入路径**。
-- [ ] **异常捕获与容错**：为每一次节点等待（`waitForSelector`）添加健壮的异常反馈和重试机制，应对弱网环境及验证码拦截。
-
-### 阶段 2：控制中心增强（前端功能补全）
-- [ ] **账号池系统 (Account Pool)**：
-  - 利用 `@tauri-apps/plugin-store` 开发账号加密保存功能，支持多账号在左侧导航内切换并带入不同的 Playwright 隔离上下文。
-- [ ] **表单联动传参**：
-  - 将右侧参数面板（如模型选择 `Jimeng Pro V2`、画面比例 `16:9`）的状态收集后统一转化为 JSON 传导给 Worker。
-- [ ] **缩略图支持**：
-  - 打破浏览器跨域限制，使用 Tauri Protocol 在界面的 `暂无缩略图` 区域渲染本地绝对路径中的分镜底图。
-
-### 阶段 3：体验与工程优化
-- [ ] **Kill Switch**：实装全局热键快捷停止（Force Kill Playwright 进程）。
-- [ ] **打包准备**：针对 Windows/Mac 不同平台，编写打包并附带 Node 运行时的部署策略。
+- [x] **Stage 3 体验与工程优化**：
+  - **Kill Switch**：实装全局热键 `Ctrl+Shift+X` 与界面按钮快捷停止，强制释放 Playwright 进程。
+  - **打包准备**：针对 Windows/Mac 编写了 `DEPLOYMENT.md` 打包与运行时分离部署策略，并已在 `tauri.conf.json` 中配置好 Worker 捆绑。

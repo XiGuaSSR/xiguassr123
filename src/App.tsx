@@ -1,22 +1,90 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { readTextFile } from '@tauri-apps/plugin-fs';
-import { Command } from '@tauri-apps/plugin-shell';
+import { Command, Child } from '@tauri-apps/plugin-shell';
 import './App.css';
 
-interface IShot {
-  uuid: string;
-  imagePath: string;
-  prompt: string;
-  status: 'pending' | 'running' | 'success' | 'failed';
-  optimizedPrompt?: string;
-  log?: string;
-}
+import { IShot, IAccount, IAppConfig } from './types';
+import { Sidebar } from './components/Sidebar';
+import { AccountTable } from './components/AccountTable';
+import { ShotList } from './components/ShotList';
+import { AlertTriangle } from 'lucide-react';
+import { storeService } from './services/storeService';
 
 export default function App() {
   const [shots, setShots] = useState<IShot[]>([]);
-  const [logs, setLogs] = useState<string[]>([]);
+  const [logs, setLogs] = useState<string[]>([
+    "系统初始化完成。Sidecar 引擎准备就绪。"
+  ]);
   const [isRunning, setIsRunning] = useState(false);
+  const [showWarning, setShowWarning] = useState(false);
+
+  // 运行中的子进程引用，用于强制关闭
+  const activeProcess = useRef<Child | null>(null);
+
+  // 账号状态
+  const [accounts, setAccounts] = useState<IAccount[]>([]);
+
+  // 运行配置状态
+  const [config, setConfig] = useState<IAppConfig>({
+    targetAccounts: 1,
+    threads: 1,
+    emailService: 'tempmail.lol',
+    showBrowser: true, // 默认开启显示浏览器，方便扫码登录
+    unattended: true,
+    ratio: '16:9',
+    duration: '5s',
+  });
+
+  // 初始加载数据库中的账号
+  useEffect(() => {
+    const initStore = async () => {
+      try {
+        const storedAccounts = await storeService.getAccounts();
+        setAccounts(storedAccounts);
+        addLog(`成功从本地数据库加载 ${storedAccounts.length} 个账号。`);
+      } catch (err) {
+        addLog(`加载账号失败: ${String(err)}`);
+      }
+    };
+    initStore();
+
+    // 注册全局急停快捷键 (即使应用在后台也能响应)
+    import('@tauri-apps/plugin-global-shortcut').then(({ register }) => {
+      register('CommandOrControl+Shift+X', () => {
+        if (activeProcess.current) {
+          activeProcess.current.kill().then(() => {
+            setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ⚠️ 触发全局急停快捷键 (Ctrl+Shift+X)，已强杀进程！`]);
+            setIsRunning(false);
+            activeProcess.current = null;
+          }).catch(err => {
+            setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] 强制停止失败: ${String(err)}`]);
+          });
+        }
+      }).catch(err => console.error("快捷键注册失败", err));
+    });
+
+  }, []);
+
+  const handleAddAccount = async (account: Omit<IAccount, 'id'>) => {
+    try {
+      const updated = await storeService.addAccount(account);
+      setAccounts(updated);
+      addLog(`成功添加新账号: ${account.email}`);
+    } catch (err) {
+      addLog(`添加账号失败: ${String(err)}`);
+    }
+  };
+
+  const handleDeleteAccount = async (id: number) => {
+    try {
+      const updated = await storeService.deleteAccount(id);
+      setAccounts(updated);
+      addLog(`已删除账号 ID: ${id}`);
+    } catch (err) {
+      addLog(`删除账号失败: ${String(err)}`);
+    }
+  };
 
   const addLog = (msg: string) => {
     setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ${msg}`]);
@@ -35,55 +103,171 @@ export default function App() {
         const parsed = JSON.parse(fileContent);
         
         let importedShots: IShot[] = [];
-        if (Array.isArray(parsed)) {
-          importedShots = parsed.map((item, index) => ({
+        
+        const parseItem = (item: any, index: number): IShot => {
+          let paths: string[] = [];
+          if (Array.isArray(item.imagePaths)) {
+            paths = item.imagePaths;
+          } else if (item.imagePath) {
+            paths = [item.imagePath];
+          }
+          
+          return {
             uuid: item.uuid || `UUID_${index + 1}`,
-            imagePath: item.imagePath || '',
+            sequence: item.sequence || index + 1,
+            imagePaths: paths,
             prompt: item.prompt || '',
             status: 'pending'
-          }));
+          };
+        };
+
+        if (Array.isArray(parsed)) {
+          importedShots = parsed.map(parseItem);
+        } else if (parsed.shots && Array.isArray(parsed.shots)) {
+           importedShots = parsed.shots.map(parseItem);
         }
         
         setShots(importedShots);
-        addLog(`成功导入配置: ${filePath}，共 ${importedShots.length} 个分镜。`);
+        addLog(`成功导入项目: 共 ${importedShots.length} 个分镜。`);
+
+        // 如果账号不够，显示警告 modal
+        if (importedShots.length > accounts.length) {
+          setShowWarning(true);
+        }
       }
     } catch (err) {
       addLog(`导入 JSON 失败: ${String(err)}`);
     }
   };
 
-  const handleStartTask = async () => {
-    if (shots.length === 0) {
-      addLog("没有可执行的分镜任务，请先导入配置。");
-      return;
-    }
-    setIsRunning(true);
-    addLog("启动 Playwright 自动化任务...");
-    
+  const handleImportAccounts = async () => {
     try {
-      // TODO: 这里的相对路径可以根据实际 Sidecar 或 Node 脚本路径进行调整
-      // 假设我们使用 tauri-plugin-shell 直接调用 node 运行本地 worker
+      const selected = await open({
+        multiple: false,
+        filters: [{ name: 'JSON', extensions: ['json'] }]
+      });
+      
+      if (selected && typeof selected === 'string') {
+        const fileContent = await readTextFile(selected);
+        const parsed = JSON.parse(fileContent);
+        
+        if (Array.isArray(parsed)) {
+          // 自动补齐用户缺失的字段
+          const formattedAccounts: IAccount[] = parsed.map((acc: any, index: number) => ({
+            id: acc.id || index + 1,
+            email: acc.email || '',
+            password: acc.password || '',
+            status: acc.status || 'unused',
+            note: acc.note || ''
+          }));
+          
+          // 覆盖并保存
+          await storeService.saveAccounts(formattedAccounts);
+          setAccounts(formattedAccounts);
+          addLog(`成功从文件导入并格式化了 ${formattedAccounts.length} 个账号。`);
+        } else {
+          throw new Error("账号文件格式错误，应为 JSON 数组。");
+        }
+      }
+    } catch (err) {
+      addLog(`导入账号失败: ${String(err)}`);
+    }
+  };
+
+  const runWorker = async (shotsToRun: IShot[]) => {
+    setIsRunning(true);
+    
+    // 将要运行的分镜状态设置为 running
+    setShots(prev => prev.map(s => 
+      shotsToRun.find(r => r.uuid === s.uuid) ? { ...s, status: 'running' } : s
+    ));
+
+    try {
+      const payload = {
+        config,
+        accounts,
+        shots: shotsToRun
+      };
+
+      // 转换为 Base64，避免 Windows CMD 下传参时的双引号/换行符转义问题
+      const base64Payload = btoa(encodeURIComponent(JSON.stringify(payload)));
+
       const command = Command.create('run-worker', [
-        JSON.stringify(shots)
+        'worker/index.js',
+        base64Payload
       ]);
       
       command.on('close', data => {
         addLog(`任务进程结束，退出码: ${data.code}`);
         setIsRunning(false);
+        activeProcess.current = null;
+        // 如果有仍处于 running 的，说明异常终止了
+        setShots(prev => prev.map(s => s.status === 'running' ? { ...s, status: 'failed' } : s));
       });
       
       command.on('error', error => {
         addLog(`进程错误: ${error}`);
         setIsRunning(false);
+        activeProcess.current = null;
+        setShots(prev => prev.map(s => s.status === 'running' ? { ...s, status: 'failed' } : s));
       });
       
-      command.stdout.on('data', line => addLog(`[Worker] ${line}`));
-      command.stderr.on('data', line => addLog(`[Worker Error] ${line}`));
+      command.stdout.on('data', line => {
+        addLog(`[Worker] ${line}`);
+        // 从日志中解析状态
+        const matchStart = line.match(/\[(shot_[a-zA-Z0-9_]+|UUID_[a-zA-Z0-9_]+)\] 开始处理/);
+        const matchSuccess = line.match(/\[(shot_[a-zA-Z0-9_]+|UUID_[a-zA-Z0-9_]+)\] 任务执行完毕/);
+        
+        if (matchSuccess) {
+          setShots(prev => prev.map(s => s.uuid === matchSuccess[1] ? { ...s, status: 'success' } : s));
+        }
+      });
+      
+      command.stderr.on('data', line => {
+        addLog(`[Worker Error] ${line}`);
+        const matchError = line.match(/\[(shot_[a-zA-Z0-9_]+|UUID_[a-zA-Z0-9_]+)\]/);
+        if (matchError) {
+          setShots(prev => prev.map(s => s.uuid === matchError[1] ? { ...s, status: 'failed' } : s));
+        }
+      });
 
-      await command.spawn();
+      const child = await command.spawn();
+      activeProcess.current = child;
     } catch (err) {
       addLog(`启动任务失败: ${String(err)}`);
       setIsRunning(false);
+      activeProcess.current = null;
+      setShots(prev => prev.map(s => s.status === 'running' ? { ...s, status: 'failed' } : s));
+    }
+  };
+
+  const handleStartTask = async () => {
+    if (shots.length === 0) {
+      addLog("没有可执行的分镜任务，请先导入项目。");
+      return;
+    }
+    addLog(`启动队列任务 [共 ${shots.length} 个镜头, 线程: ${config.threads}, 显示浏览器: ${config.showBrowser}]...`);
+    await runWorker(shots);
+  };
+
+  const handleGenerateSingle = async (singleShot: IShot) => {
+    addLog(`启动单镜头任务 [镜头序列: ${singleShot.sequence || singleShot.uuid}]...`);
+    await runWorker([singleShot]);
+  };
+
+  const handleStopTask = async () => {
+    if (activeProcess.current) {
+      addLog("收到停止指令，正在强制结束 Playwright 进程...");
+      try {
+        await activeProcess.current.kill();
+        addLog("已强制停止自动化任务。");
+      } catch (err) {
+        addLog(`强制停止失败: ${String(err)}`);
+      }
+      setIsRunning(false);
+      activeProcess.current = null;
+    } else {
+      addLog("当前没有运行中的任务。");
     }
   };
 
@@ -91,160 +275,63 @@ export default function App() {
   const progressPercent = shots.length > 0 ? Math.round((completedCount / shots.length) * 100) : 0;
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[#121212] text-zinc-100 font-sans">
-      {/* 左侧导航栏 */}
-      <aside className="w-64 bg-[#0a0a0a] border-r border-zinc-800/60 flex flex-col">
-        <div className="p-6 border-b border-zinc-800/60">
-          <h1 className="text-xl font-bold tracking-wider bg-gradient-to-r from-blue-400 to-indigo-400 bg-clip-text text-transparent">JIMENG AUTO</h1>
-        </div>
-        <nav className="flex-1 py-4">
-          <ul className="space-y-1">
-            {['项目导入', '账号管理', '任务列表', '运行日志', '全局设置'].map((item, idx) => (
-              <li key={idx}>
-                <a href="#" className={`block px-6 py-3 hover:bg-zinc-800/50 transition-colors ${idx === 2 ? 'bg-zinc-800/50 text-blue-400 border-r-2 border-blue-500' : 'text-zinc-400'}`}>
-                  {item}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </nav>
-      </aside>
-
-      <div className="flex-1 flex flex-col">
-        {/* 顶部状态栏 */}
-        <header className="h-14 bg-[#121212] border-b border-zinc-800/60 flex items-center px-6 justify-between shrink-0">
-          <div className="flex items-center space-x-6">
-            <div className="flex items-center space-x-2">
-              <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
-              <span className="text-sm text-zinc-400">活动账号: account_01</span>
+    <div className="flex h-screen overflow-hidden bg-[#16161f] text-gray-200 font-sans">
+      
+      {/* 警告弹窗 */}
+      {showWarning && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center">
+          <div className="bg-[#1a1a24] border border-[#2a2a35] rounded-xl shadow-2xl w-[500px] overflow-hidden">
+            <div className="p-4 border-b border-[#2a2a35] flex items-center space-x-2 bg-[#23232f]">
+              <AlertTriangle className="w-5 h-5 text-yellow-500" />
+              <h3 className="font-semibold text-sm">账号数量提示</h3>
             </div>
-            <div className="text-sm text-zinc-400 flex items-center space-x-2">
-              <span>并发线程: 2</span>
+            <div className="p-6">
+              <p className="text-gray-300 text-sm leading-relaxed mb-4">
+                当前项目共需处理 <span className="text-white font-bold">{shots.length}</span> 个分镜，
+                账号池内可用账号为 <span className="text-white font-bold">{accounts.length}</span> 个，
+                仍缺少 <span className="text-red-400 font-bold">{Math.max(0, shots.length - accounts.length)}</span> 个账号。
+              </p>
+              <p className="text-gray-500 text-xs">该提示仅用于容量评估，不影响当前项目导入和后续功能使用。</p>
             </div>
-          </div>
-          <div className="flex items-center space-x-4">
-            <div className="text-sm text-zinc-400">总进度 {progressPercent}%</div>
-            <div className="w-48 h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-              <div className="h-full bg-blue-500 rounded-full transition-all duration-500" style={{ width: `${progressPercent}%` }}></div>
-            </div>
-          </div>
-        </header>
-
-        {/* 主体区域 */}
-        <div className="flex-1 flex overflow-hidden">
-          {/* 中部主视图 (分镜列表) */}
-          <main className="flex-1 overflow-y-auto p-6 bg-[#121212]">
-            <div className="flex justify-between items-center mb-6">
-              <h2 className="text-lg font-medium text-zinc-200">分镜列表</h2>
+            <div className="p-4 border-t border-[#2a2a35] flex justify-end">
               <button 
-                onClick={handleImportJSON}
-                className="text-sm bg-zinc-800 hover:bg-zinc-700 px-3 py-1.5 rounded-lg text-zinc-300 transition-colors border border-zinc-700">
-                导入 JSON
-              </button>
-            </div>
-            
-            {shots.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-64 text-zinc-500 space-y-4">
-                <svg className="w-12 h-12 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                </svg>
-                <p>请点击右上角导入包含分镜配置的 JSON 文件</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3 gap-6">
-                {shots.map((shot, idx) => (
-                  <div key={shot.uuid} className={`bg-[#1a1a1a] rounded-xl border ${shot.status === 'running' ? 'border-blue-500/50 shadow-[0_0_15px_rgba(59,130,246,0.1)]' : 'border-zinc-800'} overflow-hidden hover:border-zinc-700 transition-all cursor-pointer group`}>
-                    <div className="aspect-video bg-zinc-900/50 flex items-center justify-center relative overflow-hidden">
-                      <span className="text-zinc-600 text-xs px-4 text-center break-all">{shot.imagePath || '无关联图片'}</span>
-                      {shot.status === 'running' && <div className="absolute inset-0 border-2 border-blue-500/20 rounded-t-xl pointer-events-none"></div>}
-                    </div>
-                    <div className="p-4">
-                      <div className="flex justify-between items-start mb-3">
-                        <h3 className="font-medium text-sm text-zinc-200 group-hover:text-blue-400 transition-colors" title={shot.uuid}>Shot_{String(idx + 1).padStart(3, '0')}</h3>
-                        <span className={`text-xs px-2 py-1 rounded-md ${
-                          shot.status === 'running' ? 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20' : 
-                          shot.status === 'success' ? 'bg-green-500/10 text-green-400 border border-green-500/20' : 
-                          shot.status === 'failed' ? 'bg-red-500/10 text-red-400 border border-red-500/20' : 
-                          'bg-zinc-800 text-zinc-500'}`}>
-                          {shot.status === 'running' ? '处理中' : shot.status === 'success' ? '已完成' : shot.status === 'failed' ? '失败' : '等待中'}
-                        </span>
-                      </div>
-                      <div className="space-y-2">
-                        <p className="text-xs text-zinc-500 line-clamp-2">
-                          <span className="text-zinc-400">提示词: </span>
-                          {shot.prompt || '暂无内容'}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </main>
-
-          {/* 右侧配置面板 */}
-          <aside className="w-80 bg-[#0a0a0a] border-l border-zinc-800/60 p-6 overflow-y-auto shrink-0">
-            <h2 className="text-lg font-medium mb-6 text-zinc-200">参数配置</h2>
-            <div className="space-y-6">
-              <div>
-                <label className="block text-sm text-zinc-400 mb-2">模型选择</label>
-                <select className="w-full bg-[#121212] border border-zinc-800 rounded-lg px-3 py-2.5 text-sm text-zinc-200 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/50 transition-all">
-                  <option>Jimeng Pro V2</option>
-                  <option>Jimeng Anime V1</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm text-zinc-400 mb-2">画面比例</label>
-                <div className="grid grid-cols-3 gap-2">
-                  <button className="bg-blue-500/10 text-blue-400 border border-blue-500/30 rounded-lg py-2 text-sm hover:bg-blue-500/20 transition-colors">16:9</button>
-                  <button className="bg-[#121212] text-zinc-400 border border-zinc-800 rounded-lg py-2 text-sm hover:border-zinc-700 transition-colors">9:16</button>
-                  <button className="bg-[#121212] text-zinc-400 border border-zinc-800 rounded-lg py-2 text-sm hover:border-zinc-700 transition-colors">1:1</button>
-                </div>
-              </div>
-              <div>
-                <label className="block text-sm text-zinc-400 mb-2">风格滤镜</label>
-                <input type="text" placeholder="输入风格词，例如: 赛博朋克" className="w-full bg-[#121212] border border-zinc-800 rounded-lg px-3 py-2.5 text-sm text-zinc-200 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/50 transition-all placeholder:text-zinc-600" />
-              </div>
-              
-              <div className="pt-6 border-t border-zinc-800/60 mt-6">
-                <h3 className="text-sm font-medium text-zinc-300 mb-4">高级选项</h3>
-                <label className="flex items-center space-x-3 cursor-pointer">
-                  <input type="checkbox" className="form-checkbox h-4 w-4 text-blue-500 rounded border-zinc-700 bg-zinc-900 focus:ring-blue-500 focus:ring-offset-zinc-900" defaultChecked />
-                  <span className="text-sm text-zinc-400">启用自动重试 (最多3次)</span>
-                </label>
-              </div>
-            </div>
-          </aside>
-        </div>
-
-        {/* 底部悬浮控制台 */}
-        <footer className="h-48 bg-[#0a0a0a] border-t border-zinc-800/60 flex flex-col shrink-0">
-          <div className="flex items-center justify-between px-6 py-2.5 border-b border-zinc-800/60 bg-[#0a0a0a]">
-            <div className="flex items-center space-x-2">
-              <div className="w-1.5 h-4 bg-blue-500 rounded-full"></div>
-              <h3 className="text-sm font-medium text-zinc-300">系统日志</h3>
-            </div>
-            <div className="flex space-x-3">
-              <button className="px-4 py-1.5 bg-[#121212] border border-zinc-800 hover:bg-zinc-800 text-zinc-300 text-sm rounded-lg transition-colors">暂停</button>
-              <button className="px-4 py-1.5 bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/20 text-sm rounded-lg transition-colors">停止</button>
-              <button 
-                onClick={handleStartTask}
-                disabled={isRunning || shots.length === 0}
-                className={`px-6 py-1.5 text-white text-sm rounded-lg font-medium transition-all ${isRunning || shots.length === 0 ? 'bg-zinc-700 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-500 shadow-[0_0_15px_rgba(37,99,235,0.3)]'}`}>
-                {isRunning ? '运行中...' : '开始任务'}
+                onClick={() => setShowWarning(false)}
+                className="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-lg text-sm transition-colors"
+              >
+                OK
               </button>
             </div>
           </div>
-          <div className="flex-1 p-4 font-mono text-[13px] text-zinc-500 overflow-y-auto space-y-1.5 bg-[#050505] flex flex-col-reverse">
-            {logs.slice().reverse().map((log, i) => (
-              <div key={i} className={log.includes('失败') || log.includes('Error') ? 'text-red-400' : log.includes('成功') ? 'text-green-400' : 'text-zinc-400'}>
-                {log}
-              </div>
-            ))}
-            <div className="text-blue-400">[{new Date().toLocaleTimeString()}] 系统初始化完成。Sidecar 引擎准备就绪。</div>
-          </div>
-        </footer>
-      </div>
+        </div>
+      )}
+
+      {/* 左侧控制栏 */}
+      <Sidebar 
+        isRunning={isRunning} 
+        onStart={handleStartTask} 
+        onStop={handleStopTask}
+        logs={logs} 
+        progressPercent={progressPercent} 
+        config={config}
+        setConfig={setConfig}
+      />
+
+      {/* 中间账号列表 */}
+      <AccountTable 
+        accounts={accounts} 
+        onAddAccount={handleAddAccount} 
+        onDeleteAccount={handleDeleteAccount}
+        onImportAccounts={handleImportAccounts}
+      />
+
+      {/* 右侧分镜列表 */}
+      <ShotList 
+        shots={shots} 
+        onImport={handleImportJSON} 
+        onGenerateSingle={handleGenerateSingle}
+        isRunning={isRunning}
+      />
+
     </div>
   );
 }

@@ -14,12 +14,26 @@
     "log:default",
     "global-shortcut:default",
     {
+      "identifier": "fs:allow-read",
+      "allow": ["**"]
+    },
+    {
       "identifier": "shell:allow-execute",
       "allow": [
         {
           "name": "run-worker",
           "cmd": "node",
-          "args": ["src-tauri/worker/index.js", { "vararg": true }]
+          "args": true
+        }
+      ]
+    },
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [
+        {
+          "name": "run-worker",
+          "cmd": "node",
+          "args": true
         }
       ]
     }

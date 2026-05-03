@@ -1,0 +1,6 @@
+2026/05/03-02:48:42.793 f02c Reusing MANIFEST C:\Users\Administrator\Desktop\jimengAuto\src-tauri\user_data_1\Default\Local Storage\leveldb/MANIFEST-000001
+2026/05/03-02:48:42.796 f02c Recovering log #32
+2026/05/03-02:48:42.798 f02c Reusing old log C:\Users\Administrator\Desktop\jimengAuto\src-tauri\user_data_1\Default\Local Storage\leveldb/000032.log 
+2026/05/03-02:49:24.600 f02c Level-0 table #36: started
+2026/05/03-02:49:24.605 f02c Level-0 table #36: 33846 bytes OK
+2026/05/03-02:49:24.606 f02c Delete type=0 #32
