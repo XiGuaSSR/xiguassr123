@@ -1,5 +1,5 @@
 import React from 'react';
-import { Play, Square, Download, Trash2, Settings, Terminal, Monitor, Mail, Cpu, Save } from 'lucide-react';
+import { Play, Square, Download, Trash2, Settings, Terminal, Monitor, Mail, Cpu, Save, Zap, Clapperboard } from 'lucide-react';
 import { IAppConfig, IAiConfig } from '../types';
 import { storeService } from '../services/storeService';
 
@@ -17,8 +17,8 @@ interface SidebarProps {
   onClearLogs: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ 
-  isRunning, onStart, onStop, logs, progressPercent, 
+export const Sidebar: React.FC<SidebarProps> = ({
+  isRunning, onStart, onStop, logs, progressPercent,
   config, setConfig, onAddLog, savedAiConfigs, setSavedAiConfigs, onClearLogs
 }) => {
   const handleTestAI = async () => {
@@ -44,7 +44,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           max_tokens: 1
         })
       });
-      
+
       if (res.ok) {
         onAddLog(`✅ AI 连通测试成功！模型 [${config.aiConfig.model || 'gpt-4o'}] 响应正常。`);
       } else {
@@ -61,10 +61,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
       onAddLog('⚠️ 保存失败: 必须填写配置名称、API Key 和模型名称。');
       return;
     }
-    
+
     try {
       let updatedConfigs = [...savedAiConfigs];
-      
+
       if (config.aiConfig.id) {
         // 更新已有
         const index = updatedConfigs.findIndex(c => c.id === config.aiConfig!.id);
@@ -75,14 +75,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         }
       } else {
         // 新建
-        const newConfig = { 
-          ...config.aiConfig, 
-          id: 'ai_' + Date.now().toString() 
+        const newConfig = {
+          ...config.aiConfig,
+          id: 'ai_' + Date.now().toString()
         };
         updatedConfigs.push(newConfig);
         setConfig({ ...config, aiConfig: newConfig });
       }
-      
+
       await storeService.saveAiConfigs(updatedConfigs);
       setSavedAiConfigs(updatedConfigs);
       onAddLog(`✅ 已保存模型配置: ${config.aiConfig.name}`);
@@ -92,50 +92,54 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   return (
-    <aside className="w-[320px] bg-[#1a1a24] border-r border-[#2a2a35] flex flex-col h-full shrink-0">
-      <div className="p-4 border-b border-[#2a2a35] flex items-center space-x-2">
-        <div className="w-6 h-6 rounded bg-blue-600 flex items-center justify-center text-white font-bold text-xs">S</div>
-        <h1 className="text-sm font-bold text-gray-200">Seedance 2.0 V3.0 <span className="text-[10px] bg-blue-600 px-1 rounded ml-1">PRO</span></h1>
+    <aside className="w-[260px] bg-gradient-to-b from-[#0e0e1a] to-[#0a0a14] border-r border-white/[0.06] flex flex-col h-full shrink-0">
+      {/* Logo */}
+      <div className="relative h-24 w-full overflow-hidden shrink-0 flex flex-col justify-center items-center group">
+        {/* 底层平滑色 */}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#16162c] to-transparent opacity-50"></div>
+
+        {/* 旋转的动态极光渐变 */}
+        <div className="absolute top-[-50%] left-[-25%] w-[150%] h-[200%] bg-[conic-gradient(from_0deg_at_50%_50%,rgba(99,102,241,0.2)_0deg,rgba(168,85,247,0.2)_120deg,rgba(56,189,248,0.2)_240deg,rgba(99,102,241,0.2)_360deg)] animate-[spin_8s_linear_infinite] blur-[40px] mix-blend-screen opacity-70"></div>
+
+        {/* 底部过渡遮罩，消除割裂感 */}
+        <div className="absolute bottom-0 left-0 w-full h-1/2 bg-gradient-to-t from-[#0e0e1a] to-transparent"></div>
+
+        {/* 内容层 */}
+        <div className="relative z-10 flex flex-col items-center mt-1">
+          <h1 className="text-[22px] font-black tracking-tight text-transparent bg-clip-text bg-gradient-to-br from-white via-indigo-100 to-purple-300 flex items-center drop-shadow-sm mb-1.5 transition-all group-hover:scale-105 duration-300">
+            Seedance 2.0
+            <span className="ml-2 text-[10px] text-white bg-gradient-to-r from-indigo-500 to-purple-600 px-2 py-0.5 rounded-md font-bold shadow-[0_0_15px_rgba(139,92,246,0.4)] uppercase tracking-widest animate-logo-breathe">
+              Auto
+            </span>
+          </h1>
+          <p className="text-[9px] text-indigo-200/60 tracking-[0.2em] font-medium uppercase">
+            v3.0 · 全自动化生成
+          </p>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        <div className="p-4 border-b border-[#2a2a35]">
-          <h2 className="text-xs text-gray-500 font-semibold mb-3 flex items-center"><Settings className="w-3 h-3 mr-1" /> 运行参数</h2>
-          <div className="space-y-3 text-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-gray-400">目标账号数</span>
-              <input 
-                type="number" 
-                value={config.targetAccounts} 
-                onChange={(e) => setConfig({...config, targetAccounts: Number(e.target.value)})}
-                className="w-16 bg-[#23232f] border border-[#333340] rounded px-2 py-1 text-gray-200 text-right outline-none" 
-              />
-            </div>
+        {/* 运行参数 */}
+        <div className="p-4 border-b border-white/[0.06]">
+          <h2 className="text-[10px] uppercase tracking-widest text-indigo-400/70 font-semibold mb-3 flex items-center">
+            <Settings className="w-3 h-3 mr-1.5" /> 运行参数
+          </h2>
+          <div className="space-y-2.5 text-xs">
             <div className="flex items-center justify-between">
               <span className="text-gray-400">并发线程</span>
-              <input 
-                type="number" 
-                value={config.threads} 
-                onChange={(e) => setConfig({...config, threads: Number(e.target.value)})}
-                className="w-16 bg-[#23232f] border border-[#333340] rounded px-2 py-1 text-gray-200 text-right outline-none" 
+              <input
+                type="number"
+                value={config.threads}
+                onChange={(e) => setConfig({ ...config, threads: Number(e.target.value) })}
+                className="input-field w-14 text-right text-xs"
               />
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-gray-400">邮箱服务</span>
-              <select 
-                value={config.emailService}
-                onChange={(e) => setConfig({...config, emailService: e.target.value})}
-                className="w-24 bg-[#23232f] border border-[#333340] rounded px-2 py-1 text-gray-200 outline-none text-right"
-              >
-                <option value="tempmail.lol">tempmail.lol</option>
-              </select>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-gray-400">视频比例</span>
-              <select 
+              <select
                 value={config.ratio}
-                onChange={(e) => setConfig({...config, ratio: e.target.value})}
-                className="w-20 bg-[#23232f] border border-[#333340] rounded px-2 py-1 text-gray-200 outline-none text-right"
+                onChange={(e) => setConfig({ ...config, ratio: e.target.value })}
+                className="input-field w-20 text-right text-xs"
               >
                 <option value="16:9">16:9</option>
                 <option value="9:16">9:16</option>
@@ -148,143 +152,155 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
-        <div className="p-4 border-b border-[#2a2a35]">
-          <h2 className="text-xs text-blue-400 font-semibold mb-3 flex items-center"><Cpu className="w-3 h-3 mr-1" /> 模型配置</h2>
-          <div className="space-y-2 text-sm">
-            <div className="flex space-x-2">
-              <select 
-                className="flex-1 bg-[#23232f] border border-[#333340] rounded px-2 py-1.5 text-gray-200 outline-none text-xs"
-                value={config.aiConfig?.id || ''}
-                onChange={(e) => {
-                  if (e.target.value === '') {
-                    // 新建模式
-                    setConfig({...config, aiConfig: { apiKey: '', baseURL: 'https://api.openai.com/v1', model: '', name: '' }});
-                  } else {
-                    const selected = savedAiConfigs.find(c => c.id === e.target.value);
-                    if (selected) setConfig({...config, aiConfig: selected});
-                  }
-                }}
-              >
-                <option value="">-- 手动输入新配置 --</option>
-                {savedAiConfigs.map(c => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </div>
-            
+        {/* 模型配置 */}
+        <div className="p-4 border-b border-white/[0.06]">
+          <h2 className="text-[10px] uppercase tracking-widest text-cyan-400/70 font-semibold mb-3 flex items-center">
+            <Cpu className="w-3 h-3 mr-1.5" /> 模型配置
+          </h2>
+          <div className="space-y-2 text-xs">
+            <select
+              className="input-field w-full text-xs"
+              value={config.aiConfig?.id || ''}
+              onChange={(e) => {
+                if (e.target.value === '') {
+                  setConfig({ ...config, aiConfig: { apiKey: '', baseURL: 'https://api.openai.com/v1', model: '', name: '' } });
+                } else {
+                  const selected = savedAiConfigs.find(c => c.id === e.target.value);
+                  if (selected) setConfig({ ...config, aiConfig: selected });
+                }
+              }}
+            >
+              <option value="">-- 手动输入新配置 --</option>
+              {savedAiConfigs.map(c => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+
             <div className="flex space-x-2 mt-2">
-              <input 
-                type="text" 
-                placeholder="起个名字 (如: DeepSeek 官方)"
-                value={config.aiConfig?.name || ''} 
-                onChange={(e) => setConfig({...config, aiConfig: {...(config.aiConfig || {apiKey:'', baseURL:'', model:''}), name: e.target.value}})}
-                className="flex-1 bg-[#23232f] border border-[#333340] rounded px-2 py-1.5 text-gray-200 outline-none text-xs placeholder-gray-600" 
+              <input
+                type="text"
+                placeholder="配置名称"
+                value={config.aiConfig?.name || ''}
+                onChange={(e) => setConfig({ ...config, aiConfig: { ...(config.aiConfig || { apiKey: '', baseURL: '', model: '' }), name: e.target.value } })}
+                className="input-field flex-1 text-xs"
               />
-              <button 
+              <button
                 onClick={handleSaveAiConfig}
-                className="px-3 bg-[#2a2a35] hover:bg-[#323240] rounded text-xs text-gray-300 transition-colors flex items-center"
-                title="保存到本地"
+                className="shrink-0 whitespace-nowrap px-4 py-1.5 bg-gradient-to-br from-indigo-500 to-purple-600 hover:opacity-90 text-white border-none rounded-lg text-xs font-medium transition-all flex items-center shadow-lg shadow-indigo-500/30 hover:shadow-indigo-500/50"
               >
-                <Save className="w-3 h-3 mr-1" /> 保存
+                <Save className="w-3.5 h-3.5 mr-1.5" /> 保存
               </button>
             </div>
 
-            <div>
-              <input 
-                type="password" 
-                placeholder="API Key (sk-...)"
-                value={config.aiConfig?.apiKey || ''} 
-                onChange={(e) => setConfig({...config, aiConfig: {...(config.aiConfig || {baseURL:'', model:''}), apiKey: e.target.value}})}
-                className="w-full bg-[#23232f] border border-[#333340] rounded px-2 py-1.5 text-gray-200 outline-none text-xs placeholder-gray-600 mt-2 mb-2" 
+            <input
+              type="password"
+              placeholder="API Key"
+              value={config.aiConfig?.apiKey || ''}
+              onChange={(e) => setConfig({ ...config, aiConfig: { ...(config.aiConfig || { baseURL: '', model: '', name: '' }), apiKey: e.target.value } })}
+              className="input-field w-full text-xs"
+            />
+            <input
+              type="text"
+              placeholder="Base URL"
+              value={config.aiConfig?.baseURL || ''}
+              onChange={(e) => setConfig({ ...config, aiConfig: { ...(config.aiConfig || { apiKey: '', model: '', name: '' }), baseURL: e.target.value } })}
+              className="input-field w-full text-xs"
+            />
+            <div className="flex space-x-2">
+              <input
+                type="text"
+                placeholder="模型名称"
+                value={config.aiConfig?.model || ''}
+                onChange={(e) => setConfig({ ...config, aiConfig: { ...(config.aiConfig || { apiKey: '', baseURL: '', name: '' }), model: e.target.value } })}
+                className="input-field flex-1 text-xs"
               />
-              <input 
-                type="text" 
-                placeholder="Base URL (例如: https://api.openai.com/v1)"
-                value={config.aiConfig?.baseURL || ''} 
-                onChange={(e) => setConfig({...config, aiConfig: {...(config.aiConfig || {apiKey:'', model:''}), baseURL: e.target.value}})}
-                className="w-full bg-[#23232f] border border-[#333340] rounded px-2 py-1.5 text-gray-200 outline-none text-xs placeholder-gray-600 mb-2" 
-              />
-              <div className="flex space-x-2">
-                <input 
-                  type="text" 
-                  placeholder="模型名称 (如: gpt-4o)"
-                  value={config.aiConfig?.model || ''} 
-                  onChange={(e) => setConfig({...config, aiConfig: {...(config.aiConfig || {apiKey:'', baseURL:''}), model: e.target.value}})}
-                  className="flex-1 bg-[#23232f] border border-[#333340] rounded px-2 py-1.5 text-gray-200 outline-none text-xs placeholder-gray-600" 
-                />
-                <button 
-                  onClick={handleTestAI}
-                  className="px-3 bg-blue-600 hover:bg-blue-500 rounded text-xs text-white transition-colors flex-shrink-0"
-                >
-                  测试连通
-                </button>
-              </div>
-              <p className="text-[10px] text-gray-500 mt-2 leading-tight">注: 配置完成后请点击"保存"。</p>
+              <button
+                onClick={handleTestAI}
+                className="shrink-0 whitespace-nowrap px-4 py-1.5 bg-gradient-to-br from-cyan-500 to-blue-600 hover:opacity-90 text-white border-none rounded-lg text-xs font-medium transition-all flex items-center shadow-lg shadow-cyan-500/30 hover:shadow-cyan-500/50"
+              >
+                <Zap className="w-3.5 h-3.5 mr-1.5" /> 测试
+              </button>
             </div>
+            <p className="text-[10px] text-gray-600 leading-tight">注: 配置完成后请点击"保存"。</p>
           </div>
         </div>
 
-        <div className="p-4 border-b border-[#2a2a35]">
-          <label className="flex items-center space-x-2 text-sm text-gray-300 mb-2 cursor-pointer">
-            <input 
-              type="checkbox" 
+        {/* 选项 */}
+        <div className="p-4 border-b border-white/[0.06]">
+          <label className="flex items-center space-x-2.5 text-xs text-gray-300 mb-2.5 cursor-pointer group">
+            <input
+              type="checkbox"
               checked={config.showBrowser}
-              onChange={(e) => setConfig({...config, showBrowser: e.target.checked})}
-              className="form-checkbox rounded bg-[#23232f] border-[#333340] text-blue-500" 
+              onChange={(e) => setConfig({ ...config, showBrowser: e.target.checked })}
+              className="w-3.5 h-3.5 rounded bg-[#0f0f1a] border-indigo-500/30 text-indigo-500 focus:ring-indigo-500/30"
             />
-            <span>显示浏览器窗口</span>
+            <span className="group-hover:text-white transition-colors">显示浏览器窗口</span>
           </label>
-          <label className="flex items-center space-x-2 text-sm text-gray-300 cursor-pointer">
-            <input 
-              type="checkbox" 
+          <label className="flex items-center space-x-2.5 text-xs text-gray-300 cursor-pointer group">
+            <input
+              type="checkbox"
               checked={config.unattended}
-              onChange={(e) => setConfig({...config, unattended: e.target.checked})}
-              className="form-checkbox rounded bg-[#23232f] border-[#333340] text-blue-500" 
+              onChange={(e) => setConfig({ ...config, unattended: e.target.checked })}
+              className="w-3.5 h-3.5 rounded bg-[#0f0f1a] border-indigo-500/30 text-indigo-500 focus:ring-indigo-500/30"
             />
-            <span>无人值守 (自动验证)</span>
+            <span className="group-hover:text-white transition-colors">无人值守 (自动验证)</span>
           </label>
         </div>
 
-        <div className="p-4 border-b border-[#2a2a35]">
-          <h2 className="text-xs text-gray-500 font-semibold mb-3 flex items-center"><Monitor className="w-3 h-3 mr-1" /> 操作</h2>
-          <button 
+        {/* 操作 */}
+        <div className="p-4 border-b border-white/[0.06]">
+          {isRunning && (
+            <div className="mb-3 px-3 py-2 bg-indigo-500/10 border border-indigo-500/20 rounded-lg flex items-center text-xs text-indigo-300 animate-float-in">
+              <span className="w-2 h-2 rounded-full bg-indigo-400 mr-2 animate-pulse-dot"></span>
+              自动化运行中...
+            </div>
+          )}
+          <button
             onClick={onStart}
             disabled={isRunning}
-            className={`w-full py-2.5 rounded flex justify-center items-center font-medium text-sm transition-colors mb-2 ${isRunning ? 'bg-[#2a2a35] text-gray-500 cursor-not-allowed' : 'bg-[#4f46e5] hover:bg-[#4338ca] text-white shadow-lg shadow-indigo-500/20'}`}
+            className={`w-full flex justify-center items-center text-sm mb-2.5 py-2.5 rounded-xl font-bold transition-all shadow-lg
+              ${isRunning
+                ? 'bg-white/[0.05] text-gray-500 cursor-not-allowed border border-white/[0.05] shadow-none'
+                : 'bg-gradient-to-br from-indigo-500 to-purple-600 text-white hover:shadow-indigo-500/40 hover:opacity-90 border-none'
+              }`}
           >
             <Play className="w-4 h-4 mr-2" /> 开始执行
           </button>
-          <button 
+          <button
             onClick={onStop}
             disabled={!isRunning}
-            className={`w-full py-2 rounded flex justify-center items-center text-sm transition-colors mb-2 ${!isRunning ? 'bg-[#2a2a35] text-gray-500 cursor-not-allowed' : 'bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/30'}`}
+            className={`w-full py-2 rounded-lg flex justify-center items-center text-xs transition-all mb-2.5 
+              ${!isRunning
+                ? 'bg-white/[0.03] text-gray-600 cursor-not-allowed border border-white/[0.04]'
+                : 'bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20'
+              }`}
           >
-            <Square className="w-4 h-4 mr-2" /> 停止
+            <Square className="w-3.5 h-3.5 mr-1.5" /> 停止
           </button>
           <div className="flex space-x-2">
-            <button className="flex-1 py-1.5 bg-[#2a2a35] hover:bg-[#323240] text-gray-300 rounded flex justify-center items-center text-sm transition-colors">
-              <Download className="w-3.5 h-3.5 mr-1" /> 导出
+            <button className="flex-1 py-1.5 bg-white/[0.03] hover:bg-white/[0.06] text-gray-400 hover:text-gray-200 rounded-lg flex justify-center items-center text-xs transition-all border border-white/[0.04]">
+              <Download className="w-3 h-3 mr-1" /> 导出
             </button>
-            <button 
+            <button
               onClick={onClearLogs}
-              className="flex-1 py-1.5 bg-[#2a2a35] hover:bg-[#323240] hover:text-red-400 text-gray-300 rounded flex justify-center items-center text-sm transition-colors"
+              className="flex-1 py-1.5 bg-white/[0.03] hover:bg-red-500/10 text-gray-400 hover:text-red-400 rounded-lg flex justify-center items-center text-xs transition-all border border-white/[0.04]"
             >
-              <Trash2 className="w-3.5 h-3.5 mr-1" /> 清空日志
+              <Trash2 className="w-3 h-3 mr-1" /> 清空日志
             </button>
           </div>
         </div>
 
-        <div className="p-4 border-b border-[#2a2a35]">
+        {/* 进度 */}
+        <div className="p-4">
           <div className="flex justify-between items-end mb-2">
-            <h2 className="text-xs text-gray-500 font-semibold flex items-center">主重进度</h2>
-            <span className="text-sm font-medium text-gray-200">0 / 0</span>
+            <h2 className="text-[10px] uppercase tracking-widest text-gray-500 font-semibold">任务进度</h2>
+            <span className="text-xs font-semibold text-gray-300">{progressPercent}%</span>
           </div>
-          <div className="w-full h-1.5 bg-[#2a2a35] rounded-full overflow-hidden">
-            <div className="h-full bg-blue-500" style={{ width: `${progressPercent}%` }}></div>
+          <div className="w-full h-1.5 bg-white/[0.04] rounded-full overflow-hidden">
+            <div className="progress-bar h-full" style={{ width: `${progressPercent}%` }}></div>
           </div>
         </div>
       </div>
-
     </aside>
   );
 };

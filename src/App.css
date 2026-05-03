@@ -1,33 +1,202 @@
 @import "tailwindcss";
 
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@300;400;500;600;700&display=swap');
+
 @theme {
-  --color-primary: #3b82f6;
+  --color-primary: #6366f1;
+  --color-accent: #22d3ee;
 }
 
 @layer base {
   body {
-    @apply bg-[#1e1e1e] text-white;
+    @apply bg-[#0a0a12] text-white;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+  .log-panel {
+    font-family: 'JetBrains Mono', monospace;
   }
 }
 
 /* =========================================
-   全局滚动条美化 (配合暗黑模式)
+   全局滚动条美化
    ========================================= */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
   background: transparent;
-  border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #2a2a35;
-  border-radius: 4px;
+  background: rgba(99, 102, 241, 0.25);
+  border-radius: 10px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #4a4a5a;
+  background: rgba(99, 102, 241, 0.5);
+}
+
+/* =========================================
+   动画
+   ========================================= */
+
+/* 1. 入场上浮 */
+@keyframes float-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-float-in {
+  animation: float-in 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* 2. Logo 呼吸光晕 */
+@keyframes logo-breathe {
+  0%, 100% { box-shadow: 0 0 8px rgba(99, 102, 241, 0.3), 0 0 20px rgba(139, 92, 246, 0.1); }
+  50% { box-shadow: 0 0 16px rgba(99, 102, 241, 0.5), 0 0 40px rgba(139, 92, 246, 0.2); }
+}
+.animate-logo-breathe {
+  animation: logo-breathe 3s ease-in-out infinite;
+}
+
+/* 3. 运行中分镜卡片扫描线 */
+@keyframes scan-line {
+  0% { left: -30%; }
+  100% { left: 130%; }
+}
+.shot-running {
+  position: relative;
+  overflow: hidden;
+}
+.shot-running::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -30%;
+  width: 30%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(99, 102, 241, 0.08), rgba(34, 211, 238, 0.06), transparent);
+  animation: scan-line 2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* 4. 进度条流光 */
+@keyframes progress-sweep {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+.progress-bar {
+  background: linear-gradient(90deg, #6366f1, #8b5cf6, #22d3ee, #6366f1);
+  background-size: 200% 100%;
+  border-radius: 999px;
+  transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: progress-sweep 3s linear infinite;
+}
+
+/* 9. 缩略图序号呼吸光 */
+@keyframes badge-breathe {
+  0%, 100% { box-shadow: 0 0 4px rgba(99, 102, 241, 0.3); }
+  50% { box-shadow: 0 0 12px rgba(129, 140, 248, 0.8), 0 0 24px rgba(99, 102, 241, 0.3); }
+}
+.animate-badge-shine {
+  background: linear-gradient(135deg, #818cf8, #6366f1);
+  animation: badge-breathe 3s ease-in-out infinite;
+}
+
+/* 5. 日志新条目入场 */
+@keyframes log-slide-in {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.log-entry {
+  animation: log-slide-in 0.25s ease-out both;
+}
+
+/* 6. 脉冲圆点（运行中状态） */
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(1.6); }
+}
+.animate-pulse-dot {
+  animation: pulse-dot 1.5s ease-in-out infinite;
+}
+
+/* 7. 成功闪光 */
+@keyframes success-flash {
+  0% { box-shadow: 0 0 0 rgba(34, 197, 94, 0); }
+  30% { box-shadow: 0 0 20px rgba(34, 197, 94, 0.3); }
+  100% { box-shadow: 0 0 0 rgba(34, 197, 94, 0); }
+}
+.shot-success-flash {
+  animation: success-flash 1s ease-out;
+}
+
+/* 8. 按钮待机呼吸（开始按钮） */
+@keyframes btn-ready-pulse {
+  0%, 100% { box-shadow: 0 4px 15px rgba(99, 102, 241, 0.25); }
+  50% { box-shadow: 0 4px 30px rgba(99, 102, 241, 0.5); }
+}
+
+/* =========================================
+   Glassmorphism 效果
+   ========================================= */
+.glass-card {
+  background: rgba(15, 15, 25, 0.6);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(99, 102, 241, 0.1);
+  transition: all 0.3s ease;
+}
+
+.glass-card:hover {
+  border-color: rgba(99, 102, 241, 0.25);
+  background: rgba(20, 20, 32, 0.7);
+}
+
+/* 表单控件统一风格 */
+.input-field {
+  background: rgba(15, 15, 25, 0.8);
+  border: 1px solid rgba(99, 102, 241, 0.15);
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: #e2e8f0;
+  outline: none;
+  transition: all 0.2s;
+}
+
+.input-field:focus {
+  border-color: rgba(99, 102, 241, 0.5);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.08);
+}
+
+/* 渐变按钮 */
+.btn-primary {
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  color: white;
+  border: none;
+  border-radius: 10px;
+  padding: 10px 20px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 4px 15px rgba(99, 102, 241, 0.3);
+  animation: btn-ready-pulse 2.5s ease-in-out infinite;
+}
+
+.btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 30px rgba(99, 102, 241, 0.5);
+}
+
+.btn-primary:active {
+  transform: translateY(0);
+  box-shadow: 0 2px 10px rgba(99, 102, 241, 0.3);
+}
+
+.btn-primary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+  animation: none;
 }

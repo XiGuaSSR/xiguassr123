@@ -163,8 +163,12 @@ class AIDomSkill extends Skill {
                     console.log(`    ⏳ 等待下拉菜单弹出...`);
                     await page.waitForTimeout(2000);
                     
-                    // 3. 用键盘选择：第1张图按1次↓，第2张图按2次↓
-                    for (let arrow = 0; arrow <= ci; arrow++) {
+                    // 3. 用键盘选择：
+                    //    下拉菜单弹出时，第一项默认已高亮
+                    //    第1张图(ci=0): 直接 Enter 选中默认高亮项
+                    //    第2张图(ci=1): ↓1次 → Enter
+                    //    第3张图(ci=2): ↓2次 → Enter
+                    for (let arrow = 0; arrow < ci; arrow++) {
                         await page.keyboard.press('ArrowDown');
                         await page.waitForTimeout(150);
                     }

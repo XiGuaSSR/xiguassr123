@@ -14,6 +14,11 @@
     "os:default",
     "log:default",
     "global-shortcut:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-close",
+    "core:window:allow-maximize",
+    "core:window:allow-minimize",
+    "core:window:allow-unmaximize",
     {
       "identifier": "fs:allow-read",
       "allow": [
@@ -24,7 +29,26 @@
         { "path": "$PICTURE/**" }
       ]
     },
+    {
+      "identifier": "fs:allow-write",
+      "allow": [
+        { "path": "**" },
+        { "path": "$HOME/**" },
+        { "path": "$DESKTOP/**" },
+        { "path": "$DOWNLOAD/**" },
+        { "path": "$PICTURE/**" }
+      ]
+    },
     "fs:allow-read-text-file",
+    {
+      "identifier": "fs:allow-write-text-file",
+      "allow": [
+        { "path": "**" },
+        { "path": "$HOME/**" },
+        { "path": "$DESKTOP/**" },
+        { "path": "$DOWNLOAD/**" }
+      ]
+    },
     "fs:allow-exists",
     {
       "identifier": "shell:allow-execute",
