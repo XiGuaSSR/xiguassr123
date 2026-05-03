@@ -99,24 +99,144 @@ class AIDomSkill extends Skill {
                 console.log(`👉 视频时长已经是 ${targetDuration}，无需调整。`);
             }
 
-            // 3. 注入提示词
-            console.log(`👉 注入画面提示词...`);
-            const editor = page.locator('[contenteditable="true"], textarea').filter({ visible: true }).last();
-            await editor.click({ force: true });
-            
-            // 物理清空已有文本 (Ctrl+A, Backspace) 并注入新文本
-            await page.keyboard.press('Control+A');
-            await page.keyboard.press('Backspace');
-            await page.waitForTimeout(100);
-            await editor.fill(shot.prompt);
-            await page.waitForTimeout(800); // 稍微等一下防止 React state 没同步
+            // 3. 上传参考图（如果分镜里有的话）
+            if (shot.imagePaths && shot.imagePaths.length > 0) {
+                console.log(`👉 正在上传 ${shot.imagePaths.length} 张参考图...`);
+                try {
+                    // 方案A（最可靠）：直接往隐藏的 input[type="file"] 里塞文件
+                    // 前端框架的上传组件底层一定有一个隐藏的 <input type="file">，
+                    // 我们绕过所有 UI 交互，直接用 Playwright 把文件路径注入进去！
+                    const fileInput = page.locator('input[type="file"]').first();
+                    await fileInput.setInputFiles(shot.imagePaths);
+                    
+                    // 等待图片上传完成并渲染缩略图
+                    await page.waitForTimeout(3000);
+                    console.log(`✅ 参考图上传完毕！`);
+                } catch (e) {
+                    console.warn(`⚠️ 方案A失败，尝试方案B（点击上传区域触发文件选择器）...`);
+                    try {
+                        // 方案B：点击可见的上传区域，劫持弹出的文件选择器
+                        const [fileChooser] = await Promise.all([
+                            page.waitForEvent('filechooser', { timeout: 5000 }),
+                            page.getByText(/Reference|上传/).first().click({ force: true })
+                        ]);
+                        await fileChooser.setFiles(shot.imagePaths);
+                        await page.waitForTimeout(3000);
+                        console.log(`✅ 参考图上传完毕（方案B）！`);
+                    } catch (e2) {
+                        console.warn(`⚠️ 参考图上传全部失败，跳过继续:`, e2.message);
+                    }
+                }
+            }
 
-            // 4. 点击生成按钮 (寻找最后一个带有 SVG 的按钮)
-            console.log(`👉 戳生成按钮！`);
-            // Dreamina 的提交按钮通常是输入框旁边的最后一个可用按钮，且往往包含 SVG 图标
-            const submitBtn = page.locator('button').filter({ has: page.locator('svg') }).last();
-            await submitBtn.click({ force: true });
+            // 4. 插入 @mention 角色引用（如果有 characters 映射的话）
+            // 安全约束：characters 数量不能超过 imagePaths 数量（一一对应）
+            const charCount = Math.min(
+                (shot.characters || []).length,
+                (shot.imagePaths || []).length
+            );
+            if (charCount > 0) {
+                console.log(`👉 正在插入 ${charCount} 个角色 @mention 引用...`);
+                // 防止页面下漂：强制滚回顶部
+                await page.evaluate(() => window.scrollTo(0, 0));
+                await page.waitForTimeout(300);
+                
+                // 用 focus() 而不是 click() 避免焦点跳转导致编辑器失焦
+                const editor = page.locator('[contenteditable="true"]').filter({ visible: true }).last();
+                await editor.focus();
+                await page.waitForTimeout(300);
+                
+                for (let ci = 0; ci < charCount; ci++) {
+                    const charName = shot.characters[ci];
+                    if (!charName || !charName.trim()) continue;
+                    
+                    console.log(`  📌 @mention 第${ci + 1}张图 → ${charName}`);
+                    
+                    // 确保每次循环开始时编辑器都有焦点
+                    await editor.focus();
+                    await page.waitForTimeout(200);
+                    
+                    // 1. 用 pressSequentially 输入 @（比 keyboard.type 更稳定）
+                    await editor.pressSequentially('@');
+                    
+                    // 2. 硬等 2 秒，让下拉菜单完全弹出
+                    console.log(`    ⏳ 等待下拉菜单弹出...`);
+                    await page.waitForTimeout(2000);
+                    
+                    // 3. 用键盘选择：第1张图按1次↓，第2张图按2次↓
+                    for (let arrow = 0; arrow <= ci; arrow++) {
+                        await page.keyboard.press('ArrowDown');
+                        await page.waitForTimeout(150);
+                    }
+                    
+                    // 4. 按回车确认选择
+                    await page.keyboard.press('Enter');
+                    console.log(`    ✅ 已选中第${ci + 1}个参考图`);
+                    await page.waitForTimeout(500);
+                    
+                    // 5. 输入角色名称标注
+                    await page.keyboard.type(`为${charName} `, { delay: 50 });
+                    await page.waitForTimeout(200);
+                }
+                console.log(`✅ 所有角色 @mention 引用插入完毕！`);
+                
+                // 验证 @mention 是否真的插入成功（检查编辑器内是否有 mention 标签）
+                const mentionTags = page.locator('.react-renderer.node-reference-mention-tag, [class*="mention-tag"], [data-type="reference-mention"]');
+                const tagCount = await mentionTags.count().catch(() => 0);
+                console.log(`  📊 编辑器内检测到 ${tagCount} 个 @mention 标签`);
+                if (tagCount === 0) {
+                    console.warn(`  ⚠️ @mention 标签未成功插入，将不带角色引用继续...`);
+                }
+                
+                // @mention 完毕后额外等待，确保编辑器状态稳定
+                await page.waitForTimeout(500);
+            }
+
+            // 5. 注入提示词（追加在 @mention 之后）
+            console.log(`👉 注入画面提示词...`);
+            // 防止页面下漂：强制滚回顶部
+            await page.evaluate(() => window.scrollTo(0, 0));
+            await page.waitForTimeout(300);
+            const promptEditor = page.locator('[contenteditable="true"]').filter({ visible: true }).last();
+            // 确保编辑器在视口内再聚焦
+            await promptEditor.scrollIntoViewIfNeeded().catch(() => {});
+            await promptEditor.focus();
+            await page.waitForTimeout(200);
             
+            // 关键：把光标移到最末尾，确保提示词追加在 @mention 之后
+            await page.keyboard.press('End');
+            await page.keyboard.press('Control+End');
+            await page.waitForTimeout(100);
+            
+            // 清理提示词：
+            // 1. 去掉换行符（回车会触发生成）
+            // 2. 去掉 @图片N为角色名（只匹配 @图片+数字+为/是+1~6个中文字符）
+            //    注意：之前用 \S* 会吃掉整个中文句子，因为中文没有空格！
+            // 只在确实有 @mention 角色引用时才清理提示词中的 @图片 标记
+            let safePrompt = shot.prompt.replace(/[\r\n]+/g, ' ');
+            if (charCount > 0) {
+                safePrompt = safePrompt
+                    .replace(/@图片\d+[为是]?[\u4e00-\u9fff]{0,6}[，,；;。\s]?/g, '')
+                    .replace(/@\s/g, '');  // 清理可能残留的孤立 @
+            }
+            safePrompt = safePrompt.replace(/\s{2,}/g, ' ').trim();
+            
+            console.log(`  📝 提示词长度: ${safePrompt.length} 字符`);
+            console.log(`  📝 前30字: "${safePrompt.substring(0, 30)}..."`);
+            
+            if (safePrompt.length === 0) {
+                console.error(`  ❌ 提示词为空！跳过输入！`);
+                return false;
+            }
+            
+            await promptEditor.pressSequentially(safePrompt, { delay: 50 });
+            console.log(`  ✅ 提示词输入完毕！`);
+            await page.waitForTimeout(500);
+
+            // 6. 按回车发送！
+            console.log(`👉 按下回车提交生成！`);
+            await page.keyboard.press('Enter');
+            console.log(`✅ 回车已按下，任务提交成功！`);
             return true;
         } catch (e) {
             console.error(`💥 物理注入中途失败，可能是 UI 变动:`, e);

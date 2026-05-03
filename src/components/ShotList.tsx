@@ -1,7 +1,32 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { IShot } from '../types';
-import { FolderUp, Plus, Download, Trash2, LayoutGrid, CheckCircle, Play } from 'lucide-react';
+import { FolderUp, Plus, Download, Trash2, LayoutGrid, CheckCircle, Play, ImageIcon } from 'lucide-react';
 import { convertFileSrc } from '@tauri-apps/api/core';
+
+// 本地图片缩略图组件
+const ThumbnailImg: React.FC<{ path: string; index: number }> = ({ path, index }) => {
+  const [failed, setFailed] = useState(false);
+  // 直接用 convertFileSrc 转换本地路径为 asset 协议 URL
+  const src = convertFileSrc(path);
+
+  if (failed) {
+    const fileName = path.split(/[/\\]/).pop() || '?';
+    return (
+      <div className="w-12 h-12 rounded bg-[#23232f] border border-red-500/30 flex items-center justify-center" title={path}>
+        <span className="text-[8px] text-red-400 text-center leading-tight px-0.5 truncate">{fileName}</span>
+      </div>
+    );
+  }
+
+  return (
+    <img 
+      src={src} 
+      alt={`ref-${index}`} 
+      className="w-12 h-12 object-cover rounded bg-black/50 border border-[#333340]" 
+      onError={() => setFailed(true)}
+    />
+  );
+};
 
 interface ShotListProps {
   shots: IShot[];
@@ -55,7 +80,7 @@ export const ShotList: React.FC<ShotListProps> = ({ shots, onImport, onGenerateS
                     <div className="flex flex-wrap gap-1 shrink-0 max-w-[140px]">
                       {shot.imagePaths && shot.imagePaths.length > 0 ? (
                         shot.imagePaths.map((p, i) => (
-                          <img key={i} src={convertFileSrc(p)} alt={`thumbnail-${i}`} className="w-12 h-12 object-cover rounded bg-black/50 border border-[#333340]" />
+                          <ThumbnailImg key={i} path={p} index={i} />
                         ))
                       ) : (
                         <div className="w-16 h-16 rounded bg-[#23232f] border border-[#333340] flex items-center justify-center text-[10px] text-gray-500">

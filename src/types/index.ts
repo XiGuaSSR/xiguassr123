@@ -2,6 +2,7 @@ export interface IShot {
   uuid: string;
   sequence?: number;
   imagePaths: string[];
+  characters?: string[];  // 与 imagePaths 一一对应的角色名，用于 @mention 引用
   prompt: string;
   status: 'pending' | 'running' | 'success' | 'failed';
   optimizedPrompt?: string;

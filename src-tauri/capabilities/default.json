@@ -16,8 +16,16 @@
     "global-shortcut:default",
     {
       "identifier": "fs:allow-read",
-      "allow": ["**"]
+      "allow": [
+        { "path": "**" },
+        { "path": "$HOME/**" },
+        { "path": "$DESKTOP/**" },
+        { "path": "$DOWNLOAD/**" },
+        { "path": "$PICTURE/**" }
+      ]
     },
+    "fs:allow-read-text-file",
+    "fs:allow-exists",
     {
       "identifier": "shell:allow-execute",
       "allow": [

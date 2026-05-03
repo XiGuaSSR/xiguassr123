@@ -140,6 +140,7 @@ export default function App() {
             uuid: item.uuid || `UUID_${index + 1}`,
             sequence: item.sequence || index + 1,
             imagePaths: paths,
+            characters: Array.isArray(item.characters) ? item.characters : [],
             prompt: item.prompt || '',
             status: 'pending'
           };

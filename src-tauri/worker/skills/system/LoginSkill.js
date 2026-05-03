@@ -26,8 +26,8 @@ class LoginSkill extends Skill {
     let isLoggedOut = false;
     try {
         await Promise.race([
-            signInLocator.waitFor({ state: 'visible', timeout: 15000 }).then(() => { isLoggedOut = true; }),
-            upgradeLocator.waitFor({ state: 'visible', timeout: 15000 }).then(() => { isLoggedOut = false; })
+            signInLocator.waitFor({ state: 'visible', timeout: 45000 }).then(() => { isLoggedOut = true; }),
+            upgradeLocator.waitFor({ state: 'visible', timeout: 45000 }).then(() => { isLoggedOut = false; })
         ]);
     } catch (e) {
         throw new Error("页面加载异常，无法确认登录状态！(DOM 节点未响应)");
