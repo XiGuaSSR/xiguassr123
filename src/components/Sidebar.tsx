@@ -92,7 +92,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   return (
-    <aside className="w-[260px] bg-gradient-to-b from-[#0e0e1a] to-[#0a0a14] border-r border-white/[0.06] flex flex-col h-full shrink-0">
+    <aside className="w-[285px] bg-gradient-to-b from-[#0e0e1a] to-[#0a0a14] border-r border-white/[0.06] flex flex-col h-full shrink-0">
       {/* Logo */}
       <div className="relative h-24 w-full overflow-hidden shrink-0 flex flex-col justify-center items-center group">
         {/* 底层平滑色 */}
@@ -139,7 +139,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <select
                 value={config.ratio}
                 onChange={(e) => setConfig({ ...config, ratio: e.target.value })}
-                className="input-field w-20 text-right text-xs"
+                className="input-field w-20 text-center text-xs appearance-none pr-6 bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23a1a1aa%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-[length:12px_12px] bg-[position:right_8px_center] bg-no-repeat"
               >
                 <option value="16:9">16:9</option>
                 <option value="9:16">9:16</option>
@@ -159,7 +159,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </h2>
           <div className="space-y-2 text-xs">
             <select
-              className="input-field w-full text-xs"
+              className="input-field w-full text-xs appearance-none pr-8 bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23a1a1aa%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%3E%3C%2Fpolyline%3E%3C%2Fsvg%3E')] bg-[length:14px_14px] bg-[position:right_10px_center] bg-no-repeat"
               value={config.aiConfig?.id || ''}
               onChange={(e) => {
                 if (e.target.value === '') {
@@ -186,7 +186,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               />
               <button
                 onClick={handleSaveAiConfig}
-                className="shrink-0 whitespace-nowrap px-4 py-1.5 bg-gradient-to-br from-indigo-500 to-purple-600 hover:opacity-90 text-white border-none rounded-lg text-xs font-medium transition-all flex items-center shadow-lg shadow-indigo-500/30 hover:shadow-indigo-500/50"
+                className="shrink-0 whitespace-nowrap px-4 py-1.5 bg-gradient-to-br from-indigo-500 to-purple-600 hover:opacity-90 active:scale-95 text-white border-none rounded-lg text-xs font-medium transition-all flex items-center shadow-lg shadow-indigo-500/30 hover:shadow-indigo-500/50"
               >
                 <Save className="w-3.5 h-3.5 mr-1.5" /> 保存
               </button>
@@ -216,7 +216,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               />
               <button
                 onClick={handleTestAI}
-                className="shrink-0 whitespace-nowrap px-4 py-1.5 bg-gradient-to-br from-cyan-500 to-blue-600 hover:opacity-90 text-white border-none rounded-lg text-xs font-medium transition-all flex items-center shadow-lg shadow-cyan-500/30 hover:shadow-cyan-500/50"
+                className="shrink-0 whitespace-nowrap px-4 py-1.5 bg-gradient-to-br from-cyan-500 to-blue-600 hover:opacity-90 active:scale-95 text-white border-none rounded-lg text-xs font-medium transition-all flex items-center shadow-lg shadow-cyan-500/30 hover:shadow-cyan-500/50"
               >
                 <Zap className="w-3.5 h-3.5 mr-1.5" /> 测试
               </button>
@@ -258,7 +258,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             onClick={onStart}
             disabled={isRunning}
-            className={`w-full flex justify-center items-center text-sm mb-2.5 py-2.5 rounded-xl font-bold transition-all shadow-lg
+            className={`w-full flex justify-center items-center text-sm mb-2.5 py-2.5 rounded-xl font-bold transition-all active:scale-[0.98] shadow-lg
               ${isRunning
                 ? 'bg-white/[0.05] text-gray-500 cursor-not-allowed border border-white/[0.05] shadow-none'
                 : 'bg-gradient-to-br from-indigo-500 to-purple-600 text-white hover:shadow-indigo-500/40 hover:opacity-90 border-none'
@@ -269,7 +269,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             onClick={onStop}
             disabled={!isRunning}
-            className={`w-full py-2 rounded-lg flex justify-center items-center text-xs transition-all mb-2.5 
+            className={`w-full py-2 rounded-lg flex justify-center items-center text-xs transition-all active:scale-[0.98] mb-2.5 
               ${!isRunning
                 ? 'bg-white/[0.03] text-gray-600 cursor-not-allowed border border-white/[0.04]'
                 : 'bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20'

@@ -22,7 +22,7 @@ class AntiPopupSkill extends Skill {
     }
     
     if (popupExists) {
-      console.log("💥 拦截到强插页/活动弹窗，启动三重销毁策略...");
+      console.log("⚠️ 拦截到强插页/活动弹窗，启动三重销毁策略...");
 
       // 策略 1：精准狙击 —— 寻找明确的 X 关闭按钮（兼容主流 UI 框架）
       try {
@@ -45,7 +45,7 @@ class AntiPopupSkill extends Skill {
 
       // 策略 2：注入 ESC 按键销毁（对付没有明确 X 的弹窗）
       if (stillExists) {
-          console.log("💥 弹窗依然顽固，尝试注入 ESC 按键销毁...");
+          console.log("⚠️ 弹窗依然顽固，尝试注入 ESC 按键销毁...");
           await page.keyboard.press('Escape');
           await this.randomDelay(page, 800, 1500);
           
@@ -60,7 +60,7 @@ class AntiPopupSkill extends Skill {
       
       // 策略 3：外围蒙版(Mask)点击销毁策略
       if (stillExists) {
-         console.log("💥 ESC 按键销毁失败，切换至外围蒙版(Mask)点击销毁策略...");
+         console.log("⚠️ ESC 按键无效，切换至外围蒙版(Mask)点击销毁策略...");
          // 绝对不能点 10,10，改为点击屏幕最右侧中间的空白边缘
          const size = page.viewportSize();
          if (size) {

@@ -241,6 +241,11 @@ class AIDomSkill extends Skill {
             console.log(`👉 按下回车提交生成！`);
             await page.keyboard.press('Enter');
             console.log(`✅ 回车已按下，任务提交成功！`);
+            
+            console.log(`⏳ 停留 2 分钟等待生成...`);
+            await page.waitForTimeout(120000); // 120 seconds
+            console.log(`✅ 停留结束，准备进入下一分镜`);
+            
             return true;
         } catch (e) {
             console.error(`💥 物理注入中途失败，可能是 UI 变动:`, e);

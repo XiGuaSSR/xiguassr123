@@ -34,14 +34,14 @@ export const AccountTable: React.FC<AccountTableProps> = ({ accounts, onAddAccou
           <span className="bg-indigo-500/15 text-indigo-400 text-[10px] px-2 py-0.5 rounded-full font-bold border border-indigo-500/20">{accounts.length}</span>
           <button 
             onClick={() => setIsAdding(!isAdding)}
-            className="ml-1 bg-white/[0.05] hover:bg-indigo-500/15 hover:text-indigo-400 text-gray-400 p-1.5 rounded-lg transition-all border border-white/[0.04] hover:border-indigo-500/25"
+            className="ml-1 bg-white/[0.05] hover:bg-indigo-500/15 hover:text-indigo-400 text-gray-400 p-1.5 rounded-lg transition-all border border-white/[0.04] hover:border-indigo-500/25 active:scale-95"
             title="手动添加账号"
           >
             <Plus className="w-3 h-3" />
           </button>
           <button 
             onClick={onImportAccounts}
-            className="bg-white/[0.05] border border-white/[0.06] hover:border-indigo-500/30 hover:bg-indigo-500/10 text-gray-400 hover:text-indigo-400 px-2.5 py-1 rounded-lg text-[10px] font-medium transition-all"
+            className="bg-white/[0.05] border border-white/[0.06] hover:border-indigo-500/30 hover:bg-indigo-500/10 text-gray-400 hover:text-indigo-400 px-2.5 py-1 rounded-lg text-[10px] font-medium transition-all active:scale-95"
             title="批量导入 JSON"
           >
             导入 JSON
@@ -74,10 +74,10 @@ export const AccountTable: React.FC<AccountTableProps> = ({ accounts, onAddAccou
                 <td className="py-3 px-4 text-gray-600">--</td>
                 <td className="py-3 px-4 text-right">
                   <div className="flex justify-end space-x-1">
-                    <button onClick={handleSave} className="text-indigo-400 hover:text-indigo-300 p-1 hover:bg-indigo-500/10 rounded transition-all">
+                    <button onClick={handleSave} className="text-indigo-400 hover:text-indigo-300 p-1 hover:bg-indigo-500/10 rounded transition-all active:scale-95">
                       <Save className="w-3.5 h-3.5" />
                     </button>
-                    <button onClick={() => setIsAdding(false)} className="text-gray-500 hover:text-gray-300 p-1 hover:bg-white/[0.05] rounded transition-all">
+                    <button onClick={() => setIsAdding(false)} className="text-gray-500 hover:text-gray-300 p-1 hover:bg-white/[0.05] rounded transition-all active:scale-95">
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>

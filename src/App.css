@@ -65,21 +65,7 @@
   0% { left: -30%; }
   100% { left: 130%; }
 }
-.shot-running {
-  position: relative;
-  overflow: hidden;
-}
-.shot-running::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: -30%;
-  width: 30%;
-  height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(99, 102, 241, 0.08), rgba(34, 211, 238, 0.06), transparent);
-  animation: scan-line 2s ease-in-out infinite;
-  pointer-events: none;
-}
+
 
 /* 4. 进度条流光 */
 @keyframes progress-sweep {

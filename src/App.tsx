@@ -524,7 +524,7 @@ export default function App() {
               </h2>
               <button
                 onClick={() => setLogs([])}
-                className="text-[10px] text-gray-600 hover:text-red-400 transition-colors px-2 py-1 rounded hover:bg-red-500/10"
+                className="text-[10px] text-gray-600 hover:text-red-400 transition-colors px-2 py-1 rounded hover:bg-red-500/10 active:scale-95"
               >
                 清空
               </button>
