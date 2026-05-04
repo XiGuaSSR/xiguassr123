@@ -176,13 +176,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ))}
             </select>
 
-            <div className="flex space-x-2 mt-2">
+            <div className="flex items-center space-x-2 mt-2">
               <input
                 type="text"
                 placeholder="配置名称"
                 value={config.aiConfig?.name || ''}
                 onChange={(e) => setConfig({ ...config, aiConfig: { ...(config.aiConfig || { apiKey: '', baseURL: '', model: '' }), name: e.target.value } })}
-                className="input-field flex-1 text-xs"
+                className="input-field flex-1 min-w-0 text-xs"
               />
               <button
                 onClick={handleSaveAiConfig}
@@ -206,13 +206,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onChange={(e) => setConfig({ ...config, aiConfig: { ...(config.aiConfig || { apiKey: '', model: '', name: '' }), baseURL: e.target.value } })}
               className="input-field w-full text-xs"
             />
-            <div className="flex space-x-2">
+            <div className="flex items-center space-x-2">
               <input
                 type="text"
                 placeholder="模型名称"
                 value={config.aiConfig?.model || ''}
                 onChange={(e) => setConfig({ ...config, aiConfig: { ...(config.aiConfig || { apiKey: '', baseURL: '', name: '' }), model: e.target.value } })}
-                className="input-field flex-1 text-xs"
+                className="input-field flex-1 min-w-0 text-xs"
               />
               <button
                 onClick={handleTestAI}
