@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import { Command, Child } from '@tauri-apps/plugin-shell';
+import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Minus, Square as MaximizeIcon, X } from 'lucide-react';
 import './App.css';
@@ -175,8 +176,17 @@ export default function App() {
     }
   };
 
+  const maskEmail = (text: string): string => {
+    // 全局隐藏邮箱，和账号池一致：abc***@***.com（保留前3个字符）
+    return text.replace(/([a-zA-Z0-9._%+-]+)@([a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, (_, user, domain) => {
+      const tld = domain.split('.').pop() || 'com';
+      const prefix = user.slice(0, 3);
+      return prefix + '***@***.' + tld;
+    });
+  };
+
   const addLog = (msg: string) => {
-    setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ${msg}`]);
+    setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ${maskEmail(msg)}`]);
   };
 
   const handleImportJSON = async () => {
@@ -298,7 +308,7 @@ export default function App() {
         const formattedAccounts: IAccount[] = [];
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i].trim();
-          // 格式：邮箱----密码----client_id----refresh_token
+          // 格式：邮箱----密码----client_id----refresh_token----proxy
           const parts = line.split('----');
           if (parts.length >= 2) {
             formattedAccounts.push({
@@ -307,6 +317,7 @@ export default function App() {
               password: parts[1] || '',
               clientId: parts[2] || '',
               refreshToken: parts[3] || '',
+              proxy: parts[4] || '',
               status: 'unused',
               note: ''
             });
@@ -370,7 +381,12 @@ export default function App() {
     }
 
     // 计算并发数：最多 5，且不超过可用账号数
-    const activeAccounts = accounts.filter(a => a.status !== 'banned');
+    // 注册模式下额外过滤：已注册成功/已存在的账号不参与下一轮
+    const activeAccounts = accounts.filter(a => {
+      if (a.status === 'banned') return false;
+      if (config.registerMode && (a.status === 'success' || a.status === 'failed')) return false;
+      return true;
+    });
     const concurrency = Math.min(config.threads || 1, activeAccounts.length || 1, 5, shotsToRun.length);
     addLog(`✅ 配置校验通过：[${config.aiConfig.model}] | 并发 ${concurrency} 个账号 | 共 ${shotsToRun.length} 个分镜`);
 
@@ -378,23 +394,56 @@ export default function App() {
     const chunks: IShot[][] = Array.from({ length: concurrency }, () => []);
     shotsToRun.forEach((shot, i) => chunks[i % concurrency].push(shot));
 
+    // 注册模式：账号也按并发数均匀分配，每个 worker 会逐一尝试直到成功
+    const accountChunks: IAccount[][] = Array.from({ length: concurrency }, () => []);
+    if (config.registerMode) {
+      activeAccounts.forEach((acc, i) => accountChunks[i % concurrency].push(acc));
+    }
+
+    // 记录哪些 worker（按 label）已被标记为"已注册跳过"
+    const skippedWorkers = new Set<string>();
+
     try {
       const spawnedChildren: Child[] = [];
 
       for (let idx = 0; idx < concurrency; idx++) {
-        const accountForWorker = activeAccounts[idx];
+        const accountForWorker = config.registerMode 
+          ? accountChunks[idx] 
+          : [activeAccounts[idx]].filter(Boolean);
         const chunkForWorker = chunks[idx];
         if (chunkForWorker.length === 0) continue;
 
-        const payload = { config, accounts: [accountForWorker], shots: chunkForWorker };
-        const base64Payload = btoa(encodeURIComponent(JSON.stringify(payload)));
-        const command = Command.create('run-worker', ['worker/index.js', base64Payload]);
-        const accountLabel = accountForWorker?.email || `账号${idx + 1}`;
+        const payload = { config, accounts: accountForWorker, shots: chunkForWorker };
+        const tmpFile = `C:\\Users\\Administrator\\Desktop\\jimengAuto\\.tmp_payload_${Date.now()}_${idx}.json`;
+        await writeTextFile(tmpFile, JSON.stringify(payload));
 
-        command.on('close', data => {
+        // Rust 信号量：最多 4 个并发浏览器
+        await invoke('acquire_slot');
+        addLog(`🟢 [槽位] 获取到并发槽位 (${idx + 1}/${concurrency})`);
+
+        const command = Command.create('run-worker', ['worker/index.js', tmpFile]);
+        const firstAccount = accountForWorker[0];
+        const accountLabel = firstAccount 
+          ? (maskEmail(firstAccount.email) || `账号${idx + 1}`)
+          : `Worker${idx + 1}`;
+        // 用 idx 作为唯一标识（label 可能重复）
+        const workerId = `worker_${idx}`;
+
+        command.on('close', async data => {
           addLog(`[${accountLabel}] 进程结束，退出码: ${data.code}`);
-          // 检查是否所有进程都结束了
+          await invoke('release_slot');
+          addLog(`🔵 [槽位] 释放并发槽位`);
           activeProcesses.current = activeProcesses.current.filter(p => p !== child);
+          
+          // 如果是"已注册跳过"，将 shots 还原为 pending（不标记失败）
+          if (skippedWorkers.has(workerId)) {
+            const chunkUuids = new Set(chunkForWorker.map(s => s.uuid));
+            setShots(prev => prev.map(s => 
+              chunkUuids.has(s.uuid) ? { ...s, status: 'pending' } : s
+            ));
+            addLog(`⏭️ [${accountLabel}] 账号已存在，已将 ${chunkForWorker.length} 个任务还原为待处理`);
+          }
+          
           if (activeProcesses.current.length === 0) {
             setIsRunning(false);
             setShots(prev => prev.map(s => s.status === 'running' ? { ...s, status: 'failed' } : s));
@@ -408,6 +457,25 @@ export default function App() {
         command.stdout.on('data', line => {
           if (!skipNoise(line)) {
             addLog(`[${accountLabel}] ${line}`);
+          }
+          // 检测注册状态标记 → 更新账号状态
+          const regMatch = line.match(/\[STATUS-REG:(ALREADY_EXISTS|SUCCESS):([^\]]+)\]/);
+          if (regMatch) {
+            const [, regStatus, regEmail] = regMatch;
+            if (regStatus === 'ALREADY_EXISTS') {
+              skippedWorkers.add(workerId);
+              // 标记账号为"已存在"（保留下次跳过）
+              setAccounts(prev => prev.map(a => 
+                a.email === regEmail ? { ...a, status: 'failed' as const, note: '已注册' } : a
+              ));
+              console.log(`  ⏭️ 账号已存在: ${regEmail}，标记 worker: ${workerId}`);
+            } else if (regStatus === 'SUCCESS') {
+              // 注册成功
+              setAccounts(prev => prev.map(a => 
+                a.email === regEmail ? { ...a, status: 'success' as const, note: '注册成功' } : a
+              ));
+              console.log(`  ✅ 注册成功: ${regEmail}`);
+            }
           }
           const statusMatch = line.match(/\[STATUS:([\w-]+):(success|failed|running)\]/);
           if (statusMatch) {

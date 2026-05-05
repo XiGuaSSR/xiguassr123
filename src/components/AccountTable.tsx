@@ -110,9 +110,9 @@ export const AccountTable: React.FC<AccountTableProps> = ({ accounts, onAddAccou
                 </td>
               </tr>
             ) : (
-              accounts.map((acc, index) => (
+              accounts.map((acc) => (
                 <tr key={acc.id} className="border-b border-white/[0.04] hover:bg-white/[0.02] transition-colors group">
-                  <td className="py-2.5 px-4 text-gray-500 font-mono">{index + 1}</td>
+                  <td className="py-2.5 px-4 text-gray-500 font-mono">{acc.id}</td>
                   <td className="py-2.5 px-4 text-gray-300 font-medium truncate max-w-[160px]" title={acc.email}>
                     {acc.email.slice(0, 3) + '***@***.com'}
                   </td>

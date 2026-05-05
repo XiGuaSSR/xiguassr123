@@ -1,5 +1,7 @@
 const { launchBrowser } = require('./core/browser');
 const Agent = require('./core/Agent');
+const fs = require('fs');
+const path = require('path');
 
 // 系统级技能
 const LoginSkill = require('./skills/system/LoginSkill');
@@ -10,16 +12,25 @@ const AntiPopupSkill = require('./skills/system/AntiPopupSkill');
 async function main() {
   const args = process.argv.slice(2);
   if (args.length === 0) {
-    console.error("Error: No JSON payload provided.");
+    console.error("Error: No payload or file path provided.");
     process.exit(1);
   }
 
   let payload = {};
   try {
     const rawArg = args[0];
-    let jsonString = rawArg;
-    if (!rawArg.startsWith('{') && !rawArg.startsWith('[')) {
-      jsonString = decodeURIComponent(Buffer.from(rawArg, 'base64').toString('utf-8'));
+    let jsonString;
+
+    // 新方案：参数是 JSON 文件路径（避免 CLI 长度截断）
+    if (rawArg.endsWith('.json') || rawArg.includes('\\') || rawArg.includes('/')) {
+      jsonString = fs.readFileSync(rawArg, 'utf-8');
+      // 读取后删除临时文件
+      try { fs.unlinkSync(rawArg); } catch (_) {}
+    } else {
+      // 旧方案兼容：Base64 编码的 JSON
+      jsonString = rawArg.startsWith('{') || rawArg.startsWith('[')
+        ? rawArg
+        : decodeURIComponent(Buffer.from(rawArg, 'base64').toString('utf-8'));
     }
     payload = JSON.parse(jsonString);
   } catch (err) {
@@ -35,7 +46,8 @@ async function main() {
   console.log("🟢 正在初始化 Playwright + Skill AI 自动化框架...");
   console.log("==========================================");
   
-  const { browser, context, page } = await launchBrowser(accountId, !config.showBrowser);
+  const { browser, context, page } = await launchBrowser(accountId, !config.showBrowser, accounts[0]?.proxy ? parseProxy(accounts[0].proxy) : null);
+
 
   try {
     // 初始化调度引擎
@@ -84,6 +96,21 @@ async function main() {
       await browser.close();
       process.exit(0);
     }, 3000);
+  }
+}
+
+// ====== 代理格式转换 ======
+function parseProxy(proxyStr) {
+  if (!proxyStr) return null;
+  try {
+    const url = new URL(proxyStr);
+    return {
+      server: `${url.protocol}//${url.host}`,
+      username: url.username || undefined,
+      password: url.password || undefined,
+    };
+  } catch (_) {
+    return null;
   }
 }
 

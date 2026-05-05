@@ -17,6 +17,7 @@ export interface IAccount {
   password?: string;
   clientId?: string;        // OAuth2 client_id，用于邮箱API取件
   refreshToken?: string;    // OAuth2 refresh_token，用于邮箱API取件
+  proxy?: string;           // 代理地址: http://user:pass@ip:port 或 http://ip:port
   status: 'unused' | 'running' | 'success' | 'failed' | 'banned';
   note?: string;
 }
@@ -27,6 +28,7 @@ export interface IAiConfig {
   apiKey: string;
   baseURL: string;
   model: string;
+  visionModel?: string;  // 视觉任务专用模型（可选，不填则用 model）
 }
 
 export interface IAppConfig {

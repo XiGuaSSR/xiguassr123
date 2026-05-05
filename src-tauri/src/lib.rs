@@ -1,9 +1,35 @@
+use std::sync::Mutex;
 use tauri::Manager;
 
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
+static MAX_CONCURRENT_BROWSERS: usize = 4;
+
+struct ConcurrencyGuard {
+    running: Mutex<usize>,
+}
+
+/// 获取 Worker 并发槽位（最多 4 个浏览器同时存活）
 #[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
+fn acquire_slot(state: tauri::State<'_, ConcurrencyGuard>) -> Result<(), String> {
+    loop {
+        {
+            let mut running = state.running.lock().map_err(|e| e.to_string())?;
+            if *running < MAX_CONCURRENT_BROWSERS {
+                *running += 1;
+                return Ok(());
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+/// 释放 Worker 并发槽位
+#[tauri::command]
+fn release_slot(state: tauri::State<'_, ConcurrencyGuard>) -> Result<(), String> {
+    let mut running = state.running.lock().map_err(|e| e.to_string())?;
+    if *running > 0 {
+        *running -= 1;
+    }
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -22,7 +48,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .manage(ConcurrencyGuard { running: Mutex::new(0) })
+        .invoke_handler(tauri::generate_handler![acquire_slot, release_slot])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

@@ -3,6 +3,12 @@ class Agent {
     this.page = page;
     this.context = browserContext;
     this.skills = [];
+
+    // 全局弹窗拦截：只绑定一次，避免 AIDomSkill 重复注册导致内存泄漏
+    page.on('dialog', async dialog => {
+      console.log(`🛡️ [Agent 全局守卫] 拦截弹窗: ${dialog.type()} - "${dialog.message().substring(0, 60)}"`);
+      await dialog.dismiss().catch(() => {});
+    });
   }
 
   addSkill(skill) {
@@ -12,6 +18,12 @@ class Agent {
   async run(data) {
     console.log("🚀 [Agent] 启动任务编排中枢...");
     for (const skill of this.skills) {
+      // 检查是否已被提前标记跳过（如邮箱已注册）
+      if (data._workflowSkipped) {
+        console.log(`⏭️ [Agent] 工作流已被标记跳过，终止后续技能调度。`);
+        break;
+      }
+
       console.log(`\n======================================`);
       console.log(`🤖 [Agent] 正在调度技能 => ${skill.name}`);
       console.log(`======================================`);

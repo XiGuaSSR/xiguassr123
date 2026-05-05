@@ -3,10 +3,50 @@ const https = require('https');
 
 class RegisterSkill extends Skill {
   constructor() {
-    super('RegisterSkill(注册新账号)', { maxRetries: 2 });
+    super('RegisterSkill(注册新账号)', { maxRetries: 1 });
+  }
+
+  // 步骤重试包装：自动重试失败的步骤，不会跳过进入下一步
+  async _retryStep(stepName, action, maxRetries = 2) {
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        await action();
+        return;
+      } catch (err) {
+        if (attempt < maxRetries) {
+          console.log(`⚠️ [${stepName}] 失败 (${attempt + 1}/${maxRetries + 1}): ${err.message}`);
+          console.log(`  🔄 1秒后重试...`);
+          await this.page.waitForTimeout(1000);
+        } else {
+          throw new Error(`[${stepName}] 重试 ${maxRetries + 1} 次后仍失败: ${err.message}`);
+        }
+      }
+    }
+  }
+
+  // 关闭错误提示框（如有），使表单回归可用状态
+  async _dismissErrorIfAny(page) {
+    try {
+      // 尝试点击错误框的关闭按钮
+      const closeBtn = page.locator('[role="alert"] button, .error button, [class*="close"]').first();
+      if (await closeBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+        await closeBtn.click();
+        console.log("  🧹 已关闭错误提示框");
+        await page.waitForTimeout(500);
+        return;
+      }
+      // 尝试按 Escape 关闭
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
+    } catch (_) {
+      // 忽略关闭失败
+    }
   }
 
   async execute(page, data) {
+    // 保存 page 引用供 _retryStep 使用
+    this.page = page;
+
     console.log("🌐 导航至创作中心主页...");
     await page.goto('https://dreamina.capcut.com/ai-tool/home', { waitUntil: 'domcontentloaded', timeout: 60000 });
 
@@ -34,6 +74,13 @@ class RegisterSkill extends Skill {
 
     if (!isLoggedOut) {
       console.log("🟢 当前已登录，注册模式下跳过认证。");
+      // 页面已登录说明已有账号注册成功，标记所有分配到的账号
+      const allAccounts = data.accounts || [];
+      if (allAccounts.length > 0) {
+        for (const a of allAccounts) {
+          console.log(`[STATUS-REG:SUCCESS:${a.email}]`);
+        }
+      }
       return;
     }
 
@@ -41,169 +88,163 @@ class RegisterSkill extends Skill {
     if (accounts.length === 0 || !accounts[0].email || !accounts[0].password) {
       throw new Error("注册模式需要 accounts 中提供 email 和 password！");
     }
-    const acc = accounts[0];
 
     // ========================================
-    // 第一步：点击 Sign in 触发登录弹窗
+    // 进入注册流程外壳（Sign in → Continue with email → Sign up）
     // ========================================
-    console.log(`🆕 注册模式：开始注册新账号 [${acc.email}]`);
+    console.log(`🚀 注册模式：已分配 ${accounts.length} 个待注册账号，逐一尝试...`);
     console.log("👉 第一步：点击 Sign in...");
-    await signInLocator.click();
+    await this._retryStep('Step1-点击Sign in', async () => {
+      await signInLocator.click();
+    });
     await this.randomDelay(page, 1000, 2000);
 
-    // ========================================
-    // 第二步：选择邮箱方式
-    // ========================================
     console.log("👉 第二步：选择 Continue with email...");
-    const emailBtn = page.getByText('Continue with email').first();
-    if (await emailBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
-        await emailBtn.click();
-    } else {
-        console.log("⚠️ 未找到 'Continue with email' 按钮，尝试备用方法...");
-        // 备用：找所有按钮中含 email 的
-        const altEmailBtn = page.locator('button').filter({ hasText: /email/i }).first();
-        if (await altEmailBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
-            await altEmailBtn.click({ force: true });
+    await this._retryStep('Step2-邮箱登录', async () => {
+      const btn = page.getByText('Continue with email').first();
+      if (await btn.isVisible({ timeout: 5000 }).catch(() => false)) {
+        await btn.click();
+      } else {
+        const altBtn = page.locator('button').filter({ hasText: /email/i }).first();
+        if (await altBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
+          await altBtn.click({ force: true });
         } else {
-            throw new Error("⛔ 无法找到邮箱登录入口！");
+          throw new Error("未找到邮箱登录入口");
         }
-    }
+      }
+    });
     await this.randomDelay(page, 1500, 2500);
 
-    // ========================================
-    // 第三步：在 Welcome back 页面点击 Sign up
-    // ========================================
     console.log("👉 第三步：点击 Sign up 切换至注册表单...");
-    let signUpFound = false;
+    await this._retryStep('Step3-点击Sign up', async () => {
+      const alreadyOnCreate = page.getByText('Create an account').first();
+      if (await alreadyOnCreate.isVisible({ timeout: 1500 }).catch(() => false)) {
+        console.log("  ✅ 已经在注册表单页面");
+        return;
+      }
+      const signUpInDialog = page.locator('[role="dialog"] a, [role="dialog"] span, [role="dialog"] button')
+          .filter({ hasText: /Sign up/i }).first();
+      if (await signUpInDialog.isVisible({ timeout: 3000 }).catch(() => false)) {
+        await signUpInDialog.click({ force: true });
+        return;
+      }
+      const signUpGlobal = page.getByText('Sign up', { exact: false }).first();
+      await signUpGlobal.waitFor({ state: 'visible', timeout: 5000 });
+      await signUpGlobal.click({ force: true });
+    }, 3);
     
-    // 先尝试精确点击 Sign up 链接（Welcome back 弹窗内的）
-    try {
-        // 优先找弹窗内的 Sign up（通常是 <a> 或 <span> 样式的链接）
-        const signUpInDialog = page.locator('[role="dialog"] a, [role="dialog"] span, [role="dialog"] button')
-            .filter({ hasText: /Sign up/i })
-            .first();
-        
-        if (await signUpInDialog.isVisible({ timeout: 3000 }).catch(() => false)) {
-            await signUpInDialog.click({ force: true });
-            signUpFound = true;
-            console.log("  ✅ 已点击 Sign up（弹窗内定位）");
-        }
-    } catch (e) {}
-
-    // 兜底1：全局搜索 Sign up 文本并点击
-    if (!signUpFound) {
-        try {
-            const signUpGlobal = page.getByText('Sign up', { exact: false }).first();
-            await signUpGlobal.waitFor({ state: 'visible', timeout: 8000 });
-            await signUpGlobal.click({ force: true });
-            signUpFound = true;
-            console.log("  ✅ 已点击 Sign up（全局文本匹配）");
-        } catch (e) {
-            // 可能已经是注册表单，检查页面标题
-            const createAccountTitle = page.getByText('Create an account').first();
-            if (await createAccountTitle.isVisible({ timeout: 2000 }).catch(() => false)) {
-                console.log("  ✅ 已经在注册表单页面，跳过 Sign up 点击");
-                signUpFound = true;
-            }
-        }
-    }
-
-    // 兜底2：遍历所有含 Sign up 的可点击元素
-    if (!signUpFound) {
-        const allSignUp = page.locator('a, button, span, div').filter({ hasText: /Sign up/i });
-        const count = await allSignUp.count().catch(() => 0);
-        if (count > 0) {
-            await allSignUp.first().click({ force: true });
-            signUpFound = true;
-            console.log("  ✅ 已点击 Sign up（全类型兜底）");
-        }
-    }
-
-    if (!signUpFound) {
-        throw new Error("⛔ 无法找到 Sign up 入口！");
-    }
-
     console.log("  ⏳ 等待注册表单加载...");
     await this.randomDelay(page, 2000, 3000);
 
-    // ========================================
-    // 第四步：验证注册表单已加载
-    // ========================================
     const createAccountTitle = page.getByText('Create an account').first();
     const hasCreateAccount = await createAccountTitle.isVisible({ timeout: 5000 }).catch(() => false);
-    if (!hasCreateAccount) {
-        console.log("⚠️ 未检测到 'Create an account' 标题，继续尝试...");
-    } else {
+    if (hasCreateAccount) {
         console.log("  ✅ 确认进入注册表单页面");
     }
 
     // ========================================
-    // 第五步：填写邮箱
+    // 核心循环：逐个尝试注册，遇到已注册的自动换下一个
     // ========================================
-    console.log(`👉 第五步：填写邮箱 [${acc.email}]...`);
-    const emailInput = page.getByPlaceholder('Enter email').first();
-    await emailInput.waitFor({ state: 'visible', timeout: 8000 });
-    await emailInput.fill('');
-    await this.typeHumanLike(emailInput, acc.email);
-    await this.randomDelay(page, 1000, 2000);
+    let registeredAccount = null;
 
-    // ========================================
-    // 第六步：填写密码
-    // ========================================
-    console.log("👉 第六步：填写密码...");
-    const passwordInput = page.getByPlaceholder('Enter password').first();
-    await passwordInput.waitFor({ state: 'visible', timeout: 5000 });
-    await passwordInput.fill('');
-    await this.typeHumanLike(passwordInput, acc.password);
-    await this.randomDelay(page, 1500, 2500);
+    for (let idx = 0; idx < accounts.length; idx++) {
+      const acc = accounts[idx];
+      console.log(`\n🆕 [${idx + 1}/${accounts.length}] 尝试注册: ${acc.email}`);
 
-    // ========================================
-    // 第七步：点击 Continue 提交注册
-    // ========================================
-    console.log("👉 第七步：点击 Continue 提交注册...");
-    const continueBtn = page.getByRole('button', { name: 'Continue' }).first();
-    await continueBtn.waitFor({ state: 'visible', timeout: 5000 });
-    await continueBtn.click({ delay: 100 });
-    console.log("  ✅ 已点击 Continue");
+      // --- 填写邮箱 ---
+      await this._retryStep('Step5-填邮箱', async () => {
+        const emailInput = page.getByPlaceholder('Enter email').first();
+        await emailInput.waitFor({ state: 'visible', timeout: 8000 });
+        await emailInput.fill('');
+        await this.typeHumanLike(emailInput, acc.email);
+      });
+      await this.randomDelay(page, 1000, 2000);
 
-    // ========================================
-    // 第八步：等待并检测验证码页面
-    // ========================================
-    console.log("⏳ 等待验证码页面出现...");
-    
-    const verifyTitle = page.getByText(/verification code|verify your email/i).first();
-    const verifyInputs = page.locator('.verification_code_input-number-wrapper input');
-    
-    let verifyPageDetected = false;
-    try {
-        await Promise.race([
-            verifyTitle.waitFor({ state: 'visible', timeout: 15000 }).then(() => { verifyPageDetected = true; }),
-            page.waitForTimeout(15000)
-        ]);
-    } catch (e) {}
+      // --- 填写密码 ---
+      await this._retryStep('Step6-填密码', async () => {
+        const passwordInput = page.getByPlaceholder('Enter password').first();
+        await passwordInput.waitFor({ state: 'visible', timeout: 5000 });
+        await passwordInput.fill('');
+        await this.typeHumanLike(passwordInput, acc.password);
+      });
+      await this.randomDelay(page, 1500, 2500);
 
-    if (!verifyPageDetected) {
-        const inputCount = await verifyInputs.count().catch(() => 0);
-        if (inputCount >= 5) {
-            verifyPageDetected = true;
-            console.log(`  📊 检测到 ${inputCount} 个验证码输入框，页面已就绪`);
+      // --- 点击 Continue ---
+      await this._retryStep('Step7-提交注册', async () => {
+        const btn = page.getByRole('button', { name: 'Continue' }).first();
+        await btn.waitFor({ state: 'visible', timeout: 5000 });
+        await btn.click({ delay: 100 });
+      });
+
+      // --- 等待验证码页面 或 "已注册" 错误 ---
+      let verifyPageDetected = false;
+      let alreadyRegistered = false;
+      const verifyStart = Date.now();
+      const verifyMax = 60000;
+      
+      while (Date.now() - verifyStart < verifyMax && !verifyPageDetected && !alreadyRegistered) {
+        const vTitle = page.getByText(/verification code|verify your email/i).first();
+        if (await vTitle.isVisible({ timeout: 2000 }).catch(() => false)) { verifyPageDetected = true; break; }
+        const vInputs = page.locator('.verification_code_input-number-wrapper input');
+        if (await vInputs.count().catch(() => 0) >= 5) { verifyPageDetected = true; break; }
+        const altInputs = page.locator('input[maxlength="1"]');
+        if (await altInputs.count().catch(() => 0) >= 5) { verifyPageDetected = true; break; }
+
+        const elapsed = Math.round((Date.now() - verifyStart) / 1000);
+        if (elapsed > 10) {
+          const errorBox = page.locator('[role="alert"], .error, [class*="error-msg"], [class*="toast-error"]')
+            .filter({ hasText: /already|already registered/i }).first();
+          if (await errorBox.isVisible({ timeout: 1000 }).catch(() => false)) {
+            alreadyRegistered = true;
+            break;
+          }
         }
+        console.log(`  ⏳ ${elapsed}s / 60s`);
+        await page.waitForTimeout(4000);
+      }
+
+      // --- 处理"已注册" → 换下一个账号 ---
+      if (alreadyRegistered) {
+        console.log(`⚠️ 邮箱 ${acc.email} 已被注册，自动跳到下一个。`);
+        console.log(`[STATUS-REG:ALREADY_EXISTS:${acc.email}]`);
+        await page.screenshot({ path: `register_email_taken_${idx}.png` }).catch(() => {});
+        // 关闭错误提示框（如果有），回到表单继续填下一个
+        await this._dismissErrorIfAny(page);
+        continue;
+      }
+
+      // --- 60秒超时也没等到验证码 → 换下一个 ---
+      if (!verifyPageDetected) {
+        console.log(`⚠️ 60秒内未检测到验证码页面，跳过 ${acc.email}。`);
+        await page.screenshot({ path: `register_timeout_${idx}.png` }).catch(() => {});
+        await this._dismissErrorIfAny(page);
+        continue;
+      }
+
+      // --- 验证码页面出现了 → 注册成功，跳出循环 ---
+      registeredAccount = acc;
+      console.log(`✅ 验证码页面已就绪！当前账号: ${acc.email}`);
+      break;
     }
 
-    if (!verifyPageDetected) {
-        console.log("⚠️ 未检测到验证码页面，请检查截图。");
-        await page.screenshot({ path: 'register_step_result.png' }).catch(() => {});
-        return;
+    // ========================================
+    // 检查：是否有任何一个账号注册成功？
+    // ========================================
+    if (!registeredAccount) {
+      console.log("⏭️ 所有分配到的账号均已注册，跳过后续流程。");
+      data._workflowSkipped = true;
+      return;
     }
 
-    console.log("✅ 验证码页面已就绪！");
+    console.log(`🎯 使用账号 [${registeredAccount.email}] 继续后续流程...`);
+    console.log(`[STATUS-REG:SUCCESS:${registeredAccount.email}]`);
 
     // ========================================
     // 第九步：通过邮箱 API 轮询获取验证码
     // ========================================
     const apiBaseUrl = (data.config.emailApiBaseUrl || 'https://www.appleemail.top').replace(/\/+$/, '');
-    const refreshToken = acc.refreshToken || '';
-    const clientId = acc.clientId || '';
+    const refreshToken = registeredAccount.refreshToken || '';
+    const clientId = registeredAccount.clientId || '';
 
     if (!refreshToken || !clientId) {
         console.log("⚠️ 当前账号缺少 OAuth Token（clientId/refreshToken），无法自动获取验证码。");
@@ -212,35 +253,61 @@ class RegisterSkill extends Skill {
     }
 
     console.log(`📧 开始轮询邮箱API (每5秒检查，最长120秒)...`);
-    console.log(`  API: ${apiBaseUrl}/api/mail-all`);
-    console.log(`  邮箱: ${acc.email}`);
+    console.log(`  API: ${apiBaseUrl}/api/mail-all (参数已隐藏)`);
+    console.log(`  邮箱: ${registeredAccount.email}`);
 
     const maxWait = 120000; // 120秒
     const pollInterval = 5000; // 5秒
-    const startTime = Date.now();
+    const pollStartTime = Date.now();
+    const seenSubjects = new Set();
     let verificationCode = null;
+    let emptyPollCount = 0; // 连续空轮询计数，超过阈值提前中止
 
-    while (Date.now() - startTime < maxWait && !verificationCode) {
+    while (Date.now() - pollStartTime < maxWait && !verificationCode) {
         try {
-            const emails = await this._fetchEmails(apiBaseUrl, refreshToken, clientId, acc.email);
+            const emails = await this._fetchEmails(apiBaseUrl, refreshToken, clientId, registeredAccount.email);
             
+            let gotNewEmail = false;
             if (emails && emails.length > 0) {
-                // 找最新的邮件（API返回已按时间排序？保险起见遍历）
                 for (const email of emails) {
+                    const emailDate = new Date(email.date).getTime();
+                    if (isNaN(emailDate) || emailDate < pollStartTime - 30000) continue;
+                    const key = (email.subject || '') + '|' + (email.date || '');
+                    if (seenSubjects.has(key)) continue;
+                    seenSubjects.add(key);
+                    gotNewEmail = true;
+
                     const code = this._extractCode(email);
                     if (code) {
                         verificationCode = code;
-                        console.log(`📬 发现验证码: ${code} (来自邮件: ${email.subject || '无主题'})`);
+                        console.log(`📬 发现新验证码: ${code} (来自: ${(email.subject || '无主题').substring(0, 50)})`);
                         break;
                     }
                 }
             }
+
+            // 早停：连续 12 次（60秒）无新邮件 → 大概率邮箱无效
+            if (!gotNewEmail && !verificationCode) {
+                emptyPollCount++;
+                if (emptyPollCount >= 12) {
+                    console.log("⛔ 60秒内无任何新邮件到达，邮箱可能无效或已被平台拉黑，提前中止。");
+                    console.log("⏸️ [暂停] 请手动在 Dreamina 页面输入验证码完成注册。");
+                    return;
+                }
+            } else {
+                emptyPollCount = 0;
+            }
         } catch (err) {
             console.log(`⚠️ 邮箱API查询失败: ${err.message}，继续重试...`);
+            emptyPollCount++;
+            if (emptyPollCount >= 6) {
+                console.log("⛔ 邮箱API连续失败6次，提前中止。");
+                return;
+            }
         }
 
         if (!verificationCode) {
-            const elapsed = Math.round((Date.now() - startTime) / 1000);
+            const elapsed = Math.round((Date.now() - pollStartTime) / 1000);
             console.log(`⏳ 等待验证码中... 已等待 ${elapsed}s / 120s`);
             await page.waitForTimeout(pollInterval);
         }
@@ -263,32 +330,30 @@ class RegisterSkill extends Skill {
     let inputCount = await inputLocators.count().catch(() => 0);
     
     if (inputCount < 5) {
-      // 备用：找 maxlength=1 或 type=number 的输入框
       inputLocators = page.locator('input[maxlength="1"]');
       inputCount = await inputLocators.count().catch(() => 0);
     }
     if (inputCount < 5) {
-      // 最后的备用：所有数字输入框
       inputLocators = page.locator('input[type="number"], input[inputmode="numeric"], input[type="tel"]');
       inputCount = await inputLocators.count().catch(() => 0);
     }
     
-    if (inputCount >= 6) {
+    await this._retryStep('Step10-填入验证码', async () => {
+      if (inputCount >= 6) {
         for (let i = 0; i < Math.min(6, codeDigits.length); i++) {
-            const input = inputLocators.nth(i);
-            await input.focus();
-            await page.waitForTimeout(100);
-            await input.pressSequentially(codeDigits[i]);
-            await page.waitForTimeout(80);
+          const input = inputLocators.nth(i);
+          await input.focus();
+          await page.waitForTimeout(100);
+          await input.pressSequentially(codeDigits[i]);
+          await page.waitForTimeout(80);
         }
-        console.log("  ✅ 验证码已填入！");
-    } else {
-        console.log(`⚠️ 未找到6个验证码输入框（找到${inputCount}个），尝试整体输入...`);
-        // 备用：找一个输入框整体输入
+      } else {
         const singleInput = page.locator('input').first();
         await singleInput.focus();
         await singleInput.pressSequentially(verificationCode);
-    }
+      }
+    });
+    console.log("  ✅ 验证码已填入！");
 
     // 等待自动验证或检测提交按钮
     await page.waitForTimeout(3000);
@@ -315,46 +380,114 @@ class RegisterSkill extends Skill {
     if (hasBirthday) {
         console.log("🎂 检测到生日选择弹窗，正在填写...");
         
-        // 生成合法生日：1980-2005 年，有效月份和日期
         const birthday = _generateValidBirthday();
         console.log(`  随机生日: ${birthday.year}-${birthday.month}-${birthday.day}`);
 
-        // 1. 填年份（输入框）
-        const yearInput = page.getByPlaceholder(/year|年/i).first();
-        const yearInputEl = await yearInput.isVisible({ timeout: 2000 }).catch(() => false) 
-            ? yearInput 
-            : page.locator('input').filter({ hasText: '' }).first();
-        
-        await yearInputEl.focus();
-        await yearInputEl.fill('');
-        await yearInputEl.pressSequentially(String(birthday.year));
-        console.log(`  ✅ 年份: ${birthday.year}`);
-        await page.waitForTimeout(500);
+        const MONTH_NAMES = ['January','February','March','April','May','June',
+          'July','August','September','October','November','December'];
+        const targetMonthName = MONTH_NAMES[parseInt(birthday.month)];
 
-        // 2. 选月份（下拉框）
-        // 先找 native <select>，没有则找自定义下拉
-        await _selectDropdown(page, /month|月/i, String(birthday.month));
-        console.log(`  ✅ 月份: ${birthday.month}`);
-        await page.waitForTimeout(400);
+        await this._retryStep('Step11-生日填写', async () => {
+          // 1. 填年份 —— 直接 fill() 避免 fill('') 导致元素 stale 后 pressSequentially 报 unicode 错误
+          // 每次操作前重新定位元素，不缓存 locator
+          const yearByPlaceholder = page.getByPlaceholder(/year|年/i).first();
+          if (await yearByPlaceholder.isVisible({ timeout: 2000 }).catch(() => false)) {
+            await yearByPlaceholder.fill(String(birthday.year));
+          } else {
+            // 降级：第一个空 input（生日弹窗里的输入框通常没有 placeholder）
+            const fallbackInput = page.locator('input[type="text"], input:not([type])').first();
+            await fallbackInput.fill(String(birthday.year));
+          }
+          console.log(`  📅 年份 = ${birthday.year}`);
+          await page.waitForTimeout(200);
 
-        // 3. 选日期（下拉框）
-        await _selectDropdown(page, /day|日/i, String(birthday.day));
-        console.log(`  ✅ 日期: ${birthday.day}`);
-        await page.waitForTimeout(600);
+          // 2. 选月份 —— 同视频时长选择：点击当前值 → 弹出选项 → 点目标文本
+          console.log(`  📅 月份: 找当前值...`);
+          // 月份触发器显示的是当前选中的月份名（如 "Month" 或 "January"）
+          const monthTrigger = page.getByText(/January|February|March|April|May|June|July|August|September|October|November|December|Month/i)
+            .filter({ visible: true }).first();
+          if (await monthTrigger.isVisible({ timeout: 2000 }).catch(() => false)) {
+            await monthTrigger.click({ force: true });
+            await page.waitForTimeout(300);
+            // 在弹出层中找目标月份（用 last() 因为弹窗在 DOM 最末）
+            const monthOpt = page.getByText(targetMonthName, { exact: true }).filter({ visible: true }).last();
+            if (await monthOpt.isVisible({ timeout: 3000 }).catch(() => false)) {
+              await monthOpt.click({ force: true });
+              console.log(`  📋 月份 = ${targetMonthName}`);
+              await page.waitForTimeout(200);
+            } else {
+              // 键盘盲选
+              console.log(`  ⌨️ 键盘选月份...`);
+              for (let k = 1; k < parseInt(birthday.month); k++) {
+                await page.keyboard.press('ArrowDown');
+                await page.waitForTimeout(50);
+              }
+              await page.keyboard.press('Enter');
+              console.log(`  📋 月份 = ${birthday.month} (键盘)`);
+            }
+          } else {
+            throw new Error('未找到月份选择触发器');
+          }
+          await page.waitForTimeout(200);
 
-        // 4. 点击 Next
-        const nextBtn = page.getByRole('button', { name: /next|继续/i }).first();
-        const nextVisible = await nextBtn.isVisible({ timeout: 3000 }).catch(() => false);
-        if (nextVisible) {
-            await nextBtn.click({ force: true });
-            console.log("  ✅ 已点击 Next，生日弹窗已关闭");
-        } else {
-            // 兜底：找任何 Next 相关元素
-            await page.getByText(/next|继续/).first().click({ force: true }).catch(() => {});
-            console.log("  ⚠️ 尝试点击 Next（兜底模式）");
-        }
-        
+          // 3. 选日期 —— 同样方式
+          console.log(`  📅 日期: 找当前值...`);
+          // 日期触发器显示数字或 "Day"
+          const dayTrigger = page.locator('div, span, button')
+            .filter({ hasText: /^(Day|[1-9]|[12]\d|3[01])$/ }).filter({ visible: true }).first();
+          
+          if (await dayTrigger.isVisible({ timeout: 2000 }).catch(() => false)) {
+            await dayTrigger.click({ force: true });
+            await page.waitForTimeout(300);
+            // 在弹出层中找目标日期
+            const dayOpt = page.getByText(birthday.day, { exact: true }).filter({ visible: true }).last();
+            if (await dayOpt.isVisible({ timeout: 3000 }).catch(() => false)) {
+              await dayOpt.click({ force: true });
+              console.log(`  📋 日期 = ${birthday.day}`);
+              await page.waitForTimeout(200);
+            } else {
+              // 键盘盲选
+              console.log(`  ⌨️ 键盘选日期...`);
+              for (let k = 1; k < parseInt(birthday.day); k++) {
+                await page.keyboard.press('ArrowDown');
+                await page.waitForTimeout(60);
+              }
+              await page.keyboard.press('Enter');
+              console.log(`  📋 日期 = ${birthday.day} (键盘)`);
+            }
+          } else {
+            throw new Error('未找到日期选择触发器');
+          }
+          await page.waitForTimeout(200);
+
+          // 4. 点击 Next
+          const nextBtn = page.getByRole('button', { name: /next|继续/i }).first();
+          if (await nextBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+            await nextBtn.click({ force: true, delay: 100 });
+          } else {
+            const anyNext = page.locator('button, [role="button"]').filter({ hasText: /next|继续/i }).first();
+            if (await anyNext.isVisible({ timeout: 1500 }).catch(() => false)) {
+              await anyNext.click({ force: true });
+            } else {
+              throw new Error('找不到 Next 按钮');
+            }
+          }
+        });
+
+        // 验证生日弹窗是否真的关闭了
         await page.waitForTimeout(2000);
+        const stillBirthday = await page.getByText(/birthday|date of birth|生日/i).first().isVisible({ timeout: 3000 }).catch(() => false);
+        if (stillBirthday) {
+          console.log("⚠️ 生日弹窗未关闭，尝试键盘 Enter...");
+          await page.keyboard.press('Enter');
+          await page.waitForTimeout(2000);
+        }
+        const checkAgain = await page.getByText(/birthday|date of birth|生日/i).first().isVisible({ timeout: 2000 }).catch(() => false);
+        if (checkAgain) {
+          console.log("⛔ 生日弹窗顽强未关，跳过继续。");
+        } else {
+          console.log("  ✅ 生日弹窗已关闭");
+        }
     }
 
     console.log("✅ 注册流程完成！");
@@ -451,76 +584,6 @@ function _daysInMonth(year, month) {
       return 30;
     default:
       return 31;
-  }
-}
-
-// ====== 辅助函数：选择下拉框值 ======
-async function _selectDropdown(page, labelPattern, value) {
-  // 月份英文名对照（January = 1）
-  const MONTH_NAMES = ['', 'January', 'February', 'March', 'April', 'May', 'June',
-    'July', 'August', 'September', 'October', 'November', 'December'];
-  const monthName = MONTH_NAMES[parseInt(value)] || '';
-  const numValue = parseInt(value);
-
-  // 找页面上所有可见的 select
-  const selects = page.locator('select').filter({ visible: true });
-  const count = await selects.count().catch(() => 0);
-
-  if (count > 0) {
-    for (let i = 0; i < count; i++) {
-      const sel = selects.nth(i);
-      
-      // 策略A：按选项索引选（最可靠）
-      // 月份：option 0 是 placeholder "Month"，option 1-12 是实际月份
-      // 日期：option 0 是 placeholder "Day"，option 1-31 是实际日期
-      try {
-        // 月份：index = numValue（跳过头部的 placeholder option）
-        // 日期：index = numValue
-        await sel.selectOption({ index: numValue });
-        return;
-      } catch (_) {}
-
-      // 策略B：value = "2" 或 "02"
-      if (await sel.locator(`option[value="${value}"]`).count().catch(() => 0) > 0) {
-        await sel.selectOption(value);
-        return;
-      }
-      const padded = String(value).padStart(2, '0');
-      if (padded !== value && await sel.locator(`option[value="${padded}"]`).count().catch(() => 0) > 0) {
-        await sel.selectOption(padded);
-        return;
-      }
-
-      // 策略C：标签匹配（"2" 或 "February"）
-      try { await sel.selectOption({ label: value }); return; } catch (_) {}
-      if (monthName) {
-        try { await sel.selectOption({ label: monthName }); return; } catch (_) {}
-      }
-    }
-  }
-
-  // 策略D：点击展开原生 select，再点选项
-  for (let i = 0; i < count; i++) {
-    const sel = selects.nth(i);
-    await sel.click().catch(() => {});
-    await page.waitForTimeout(600);
-    // 尝试点数字
-    let opt = page.getByRole('option').filter({ hasText: new RegExp(`^${value}$`) }).first();
-    if (await opt.isVisible({ timeout: 800 }).catch(() => false)) {
-      await opt.click().catch(() => {});
-      return;
-    }
-    // 尝试点英文月名
-    if (monthName) {
-      opt = page.getByRole('option').filter({ hasText: monthName }).first();
-      if (await opt.isVisible({ timeout: 500 }).catch(() => false)) {
-        await opt.click().catch(() => {});
-        return;
-      }
-    }
-    // 按 ESC 关闭下拉
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
   }
 }
 

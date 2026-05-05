@@ -50,7 +50,9 @@ class AIVisionSkill extends Skill {
             `.trim();
 
             console.log(`\n🎯 [V-Agent] 接受第 ${i + 1}/${shots.length} 个分镜任务...`);
-            await this._runVisionLoop(page, openai, aiConfig.model || 'gpt-4o', objective, shot);
+            // 视觉模型降级：visionModel 优先，不填则用主模型
+            const visionModel = aiConfig.visionModel || aiConfig.model || 'gpt-4o';
+            await this._runVisionLoop(page, openai, visionModel, objective, shot);
 
             // 发出结构化状态日志，供前端解析更新分镜卡片颜色
             console.log(`[STATUS:${shot.uuid || shot.id}:success]`);
@@ -96,8 +98,8 @@ Tool descriptions:
             await this._markInteractiveElements(page);
             await page.waitForTimeout(400);
 
-            // 2. 截图并转为 base64
-            const buffer = await page.screenshot({ type: 'jpeg', quality: 60 });
+            // 2. 极限压缩截图：低质量 + CSS像素（非设备像素，在高DPI屏减半分辨率）
+            const buffer = await page.screenshot({ type: 'jpeg', quality: 40, scale: 'css' });
             const base64Image = buffer.toString('base64');
 
             // 3. 立即清理标注（不影响后续交互）
@@ -134,17 +136,28 @@ Tool descriptions:
 
             userContent.push({
                 type: 'image_url',
-                image_url: { url: `data:image/jpeg;base64,${base64Image}`, detail: 'high' }
+                image_url: { url: `data:image/jpeg;base64,${base64Image}`, detail: 'low' }
             });
 
             // 6. 追加到对话历史
             conversationHistory.push({ role: 'user', content: userContent });
 
-            // 7. 调用 AI（携带历史，但最多保留最近 8 条防止 token 爆炸）
-            const trimmedHistory = conversationHistory.length > 8
-                ? conversationHistory.slice(-8)
-                : conversationHistory;
-            console.log(`🧠 调用 AI（${trimmedHistory.length} 条历史记忆，总轮数 ${conversationHistory.length}）...`);
+            // 7. 构造发送给模型的纯净历史：只保留最新一轮截图，旧轮次剥离 image_url 仅留文本
+            const cleanHistory = conversationHistory.map((msg, idx) => {
+              if (msg.role !== 'user') return msg;
+              const isLastUser = idx === conversationHistory.length - 1;
+              if (isLastUser) return msg; // 最后一轮保留完整 content（含截图）
+              // 旧轮次：过滤掉 image_url，只留文本内容
+              const textOnly = Array.isArray(msg.content)
+                ? msg.content.filter(c => c.type === 'text')
+                : msg.content;
+              return { role: 'user', content: textOnly };
+            });
+
+            const trimmedHistory = cleanHistory.length > 8
+                ? cleanHistory.slice(-8)
+                : cleanHistory;
+            console.log(`🧠 调用 AI（${trimmedHistory.length} 条记忆，总轮数 ${conversationHistory.length}）...`);
             let decision;
             try {
                 const response = await openai.chat.completions.create({

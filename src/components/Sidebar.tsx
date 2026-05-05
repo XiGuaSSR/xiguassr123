@@ -221,6 +221,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Zap className="w-3.5 h-3.5 mr-1.5" /> 测试
               </button>
             </div>
+            <input
+              type="text"
+              placeholder="视觉模型（可选，不填则用上方模型，建议 haiku/mini 等轻量模型）"
+              value={config.aiConfig?.visionModel || ''}
+              onChange={(e) => setConfig({ ...config, aiConfig: { ...(config.aiConfig || { apiKey: '', baseURL: '', model: '', name: '' }), visionModel: e.target.value } })}
+              className="input-field w-full text-xs mt-2"
+            />
             <p className="text-[10px] text-gray-600 leading-tight">注: 配置完成后请点击"保存"。</p>
           </div>
         </div>
