@@ -2,7 +2,7 @@ const Skill = require('../../core/Skill');
 
 class LoginSkill extends Skill {
   constructor() {
-    super('LoginSkill(登录与状态巡检)');
+    super('LoginSkill(登录与状态巡检)', { maxRetries: 3 });
   }
 
   async execute(page, data) {
@@ -99,7 +99,28 @@ class LoginSkill extends Skill {
             }
             throw new Error("⛔ 登录验证失败 (核心页面未加载)！");
         }
-        console.log("🔓 账号验证成功，状态态已持久化！");
+        console.log("🔓 账号验证成功，状态已持久化！");
+        
+        // 检测新用户引导弹窗："What role best describes you?"
+        // 新账号第一次登录后平台会强制弹出职业选择弹窗，必须选择后才能继续
+        await this.randomDelay(page, 1000, 1500);
+        const roleDialogLocator = page.getByText('What role best describes you?').first();
+        if (await roleDialogLocator.isVisible({ timeout: 4000 }).catch(() => false)) {
+            console.log("📋 检测到新用户职业身份弹窗，正在自动选择...");
+            // 点击第一个选项（Art professional）
+            const firstOption = page.getByText('Art professional').first();
+            if (await firstOption.isVisible({ timeout: 2000 }).catch(() => false)) {
+                await firstOption.click({ force: true });
+                await this.randomDelay(page, 500, 800);
+            }
+            // 点击"Continue to Dreamina"按钮确认
+            const continueBtn = page.getByText('Continue to Dreamina').first();
+            if (await continueBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+                await continueBtn.click({ force: true });
+                console.log("✅ 已完成职业身份选择，进入主界面！");
+                await this.randomDelay(page, 1500, 2500);
+            }
+        }
       } else {
         throw new Error("需要登录，但 JSON Payload 中未提供 accounts 凭据配置！");
       }

@@ -12,6 +12,7 @@ import { AccountTable } from './components/AccountTable';
 import { ShotList } from './components/ShotList';
 import { AlertTriangle, Terminal, Clapperboard } from 'lucide-react';
 import { storeService } from './services/storeService';
+import { parseSanitizedJSON, normalizeShots } from './utils/jsonParser';
 
 const TitleBar = () => {
   const [isMaximized, setIsMaximized] = useState(false);
@@ -87,8 +88,8 @@ export default function App() {
     }
   }, [logs]);
 
-  // 运行中的子进程引用，用于强制关闭
-  const activeProcess = useRef<Child | null>(null);
+  // 运行中的子进程引用（支持多并发）
+  const activeProcesses = useRef<Child[]>([]);
 
   // 账号和模型配置状态
   const [accounts, setAccounts] = useState<IAccount[]>([]);
@@ -99,10 +100,11 @@ export default function App() {
     targetAccounts: 1,
     threads: 1,
     emailService: 'tempmail.lol',
-    showBrowser: true, // 默认开启显示浏览器，方便扫码登录
+    showBrowser: true,
     unattended: true,
     ratio: '16:9',
     duration: '5s',
+    driverMode: 'dom',
     aiConfig: {
       apiKey: '',
       baseURL: 'https://api.openai.com/v1',
@@ -135,11 +137,11 @@ export default function App() {
     // 注册全局急停快捷键 (即使应用在后台也能响应)
     import('@tauri-apps/plugin-global-shortcut').then(({ register }) => {
       register('CommandOrControl+Shift+X', () => {
-        if (activeProcess.current) {
-          activeProcess.current.kill().then(() => {
-            setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ⚠️ 触发全局急停快捷键 (Ctrl+Shift+X)，已强杀进程！`]);
+        if (activeProcesses.current.length > 0) {
+          Promise.all(activeProcesses.current.map(p => p.kill().catch(() => {}))).then(() => {
+            setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] ⚠️ 触发全局急停快捷键 (Ctrl+Shift+X)，已强杀所有进程！`]);
             setIsRunning(false);
-            activeProcess.current = null;
+            activeProcesses.current = [];
           }).catch(err => {
             setLogs(prev => [...prev, `[${new Date().toLocaleTimeString()}] 强制停止失败: ${String(err)}`]);
           });
@@ -185,39 +187,10 @@ export default function App() {
         const workspacePath = filePath.replace(/\.json$/i, '_workspace.json');
         setJsonFilePath(workspacePath);
         const fileContent = await readTextFile(filePath);
-        // 容错：去掉尾部逗号、注释等常见 JSON 语法错误
-        const sanitized = fileContent
-          .replace(/\/\/.*$/gm, '')          // 去掉单行注释
-          .replace(/\/\*[\s\S]*?\*\//g, '')  // 去掉多行注释
-          .replace(/,\s*([\]}])/g, '$1');    // 去掉尾部逗号
-        const parsed = JSON.parse(sanitized);
-
-        let importedShots: IShot[] = [];
-
-        const parseItem = (item: any, index: number): IShot => {
-          let paths: string[] = [];
-          if (Array.isArray(item.imagePaths)) {
-            paths = item.imagePaths;
-          } else if (item.imagePath) {
-            paths = [item.imagePath];
-          }
-          const seq = item.sequence || index + 1;
-          return {
-            uuid: item.uuid || `shot_${String(seq).padStart(3, '0')}`,
-            sequence: seq,
-            imagePaths: paths,
-            characters: Array.isArray(item.characters) ? item.characters : [],
-            duration: item.duration || undefined,
-            prompt: item.prompt || '',
-            status: 'pending'
-          };
-        };
-
-        if (Array.isArray(parsed)) {
-          importedShots = parsed.map(parseItem);
-        } else if (parsed.shots && Array.isArray(parsed.shots)) {
-          importedShots = parsed.shots.map(parseItem);
-        }
+        
+        // 使用独立工具函数进行容错解析和规范化（解耦主容器）
+        const parsed = parseSanitizedJSON(fileContent);
+        const importedShots = normalizeShots(parsed);
 
         setShots(importedShots);
         addLog(`成功读取项目: 共 ${importedShots.length} 个分镜。`);
@@ -324,76 +297,75 @@ export default function App() {
 
   const runWorker = async (shotsToRun: IShot[]) => {
     setIsRunning(true);
-
-    // 将要运行的分镜状态设置为 running
     setShots(prev => prev.map(s =>
       shotsToRun.find(r => r.uuid === s.uuid) ? { ...s, status: 'running' } : s
     ));
 
-    try {
-      const payload = {
-        config,
-        accounts,
-        shots: shotsToRun
-      };
+    if (!config.aiConfig || !config.aiConfig.apiKey) {
+      addLog("❌ 启动阻断：未配置大模型 API Key！");
+      setIsRunning(false);
+      setShots(prev => prev.map(s => s.status === 'running' ? { ...s, status: 'failed' } : s));
+      return;
+    }
 
-      if (!config.aiConfig || !config.aiConfig.apiKey) {
-        addLog("❌ 启动阻断：未配置或未选中大模型 API Key！本系统已全面升级为纯净大模型驱动，不再支持脆弱的旧版硬编码模式。请在左侧选择模型并确保填入 Key。");
-        setIsRunning(false);
-        setShots(prev => prev.map(s => s.status === 'running' ? { ...s, status: 'failed' } : s));
-        return;
-      } else {
-        addLog(`✅ 配置校验通过：正在使用大模型 [${config.aiConfig.model}] 发起自动化驾驶...`);
+    // 计算并发数：最多 5，且不超过可用账号数
+    const activeAccounts = accounts.filter(a => a.status !== 'banned');
+    const concurrency = Math.min(config.threads || 1, activeAccounts.length || 1, 5, shotsToRun.length);
+    addLog(`✅ 配置校验通过：[${config.aiConfig.model}] | 并发 ${concurrency} 个账号 | 共 ${shotsToRun.length} 个分镜`);
+
+    // 将分镜按并发数均匀分片（轮询分配）
+    const chunks: IShot[][] = Array.from({ length: concurrency }, () => []);
+    shotsToRun.forEach((shot, i) => chunks[i % concurrency].push(shot));
+
+    try {
+      const spawnedChildren: Child[] = [];
+
+      for (let idx = 0; idx < concurrency; idx++) {
+        const accountForWorker = activeAccounts[idx];
+        const chunkForWorker = chunks[idx];
+        if (chunkForWorker.length === 0) continue;
+
+        const payload = { config, accounts: [accountForWorker], shots: chunkForWorker };
+        const base64Payload = btoa(encodeURIComponent(JSON.stringify(payload)));
+        const command = Command.create('run-worker', ['worker/index.js', base64Payload]);
+        const accountLabel = accountForWorker?.email || `账号${idx + 1}`;
+
+        command.on('close', data => {
+          addLog(`[${accountLabel}] 进程结束，退出码: ${data.code}`);
+          // 检查是否所有进程都结束了
+          activeProcesses.current = activeProcesses.current.filter(p => p !== child);
+          if (activeProcesses.current.length === 0) {
+            setIsRunning(false);
+            setShots(prev => prev.map(s => s.status === 'running' ? { ...s, status: 'failed' } : s));
+          }
+        });
+
+        command.on('error', error => {
+          addLog(`[${accountLabel}] 进程错误: ${error}`);
+        });
+
+        command.stdout.on('data', line => {
+          addLog(`[${accountLabel}] ${line}`);
+          const statusMatch = line.match(/\[STATUS:([\w-]+):(success|failed|running)\]/);
+          if (statusMatch) {
+            const [, uuid, status] = statusMatch;
+            setShots(prev => prev.map(s => s.uuid === uuid ? { ...s, status: status as IShot['status'] } : s));
+          }
+        });
+
+        command.stderr.on('data', line => {
+          addLog(`[${accountLabel}][ERR] ${line}`);
+        });
+
+        const child = await command.spawn();
+        spawnedChildren.push(child);
       }
 
-      // 转换为 Base64，避免 Windows CMD 下传参时的双引号/换行符转义问题
-      const base64Payload = btoa(encodeURIComponent(JSON.stringify(payload)));
-
-      const command = Command.create('run-worker', [
-        'worker/index.js',
-        base64Payload
-      ]);
-
-      command.on('close', data => {
-        addLog(`任务进程结束，退出码: ${data.code}`);
-        setIsRunning(false);
-        activeProcess.current = null;
-        // 如果有仍处于 running 的，说明异常终止了
-        setShots(prev => prev.map(s => s.status === 'running' ? { ...s, status: 'failed' } : s));
-      });
-
-      command.on('error', error => {
-        addLog(`进程错误: ${error}`);
-        setIsRunning(false);
-        activeProcess.current = null;
-        setShots(prev => prev.map(s => s.status === 'running' ? { ...s, status: 'failed' } : s));
-      });
-
-      command.stdout.on('data', line => {
-        addLog(`[Worker] ${line}`);
-        // 从日志中解析状态
-        const matchStart = line.match(/\[(shot_[a-zA-Z0-9_]+|UUID_[a-zA-Z0-9_]+)\] 开始处理/);
-        const matchSuccess = line.match(/\[(shot_[a-zA-Z0-9_]+|UUID_[a-zA-Z0-9_]+)\] 任务执行完毕/);
-
-        if (matchSuccess) {
-          setShots(prev => prev.map(s => s.uuid === matchSuccess[1] ? { ...s, status: 'success' } : s));
-        }
-      });
-
-      command.stderr.on('data', line => {
-        addLog(`[Worker Error] ${line}`);
-        const matchError = line.match(/\[(shot_[a-zA-Z0-9_]+|UUID_[a-zA-Z0-9_]+)\]/);
-        if (matchError) {
-          setShots(prev => prev.map(s => s.uuid === matchError[1] ? { ...s, status: 'failed' } : s));
-        }
-      });
-
-      const child = await command.spawn();
-      activeProcess.current = child;
+      activeProcesses.current = spawnedChildren;
     } catch (err) {
       addLog(`启动任务失败: ${String(err)}`);
       setIsRunning(false);
-      activeProcess.current = null;
+      activeProcesses.current = [];
       setShots(prev => prev.map(s => s.status === 'running' ? { ...s, status: 'failed' } : s));
     }
   };
@@ -413,22 +385,22 @@ export default function App() {
   };
 
   const handleStopTask = async () => {
-    if (activeProcess.current) {
-      addLog("收到停止指令，正在强制结束 Playwright 进程...");
+    if (activeProcesses.current.length > 0) {
+      addLog(`收到停止指令，正在强制结束 ${activeProcesses.current.length} 个 Playwright 进程...`);
       try {
-        await activeProcess.current.kill();
-        addLog("已强制停止自动化任务。");
+        await Promise.all(activeProcesses.current.map(p => p.kill().catch(() => {})));
+        addLog("已强制停止所有自动化任务。");
       } catch (err) {
         addLog(`强制停止失败: ${String(err)}`);
       }
       setIsRunning(false);
-      activeProcess.current = null;
+      activeProcesses.current = [];
     } else {
       addLog("当前没有运行中的任务。");
     }
   };
 
-  const completedCount = shots.filter(s => s.status === 'success').length;
+  const completedCount = shots.filter(s => s.status === 'success' || s.status === 'failed').length;
   const progressPercent = shots.length > 0 ? Math.round((completedCount / shots.length) * 100) : 0;
 
   return (
@@ -512,6 +484,11 @@ export default function App() {
               onAddAccount={handleAddAccount}
               onDeleteAccount={handleDeleteAccount}
               onImportAccounts={handleImportAccounts}
+              onRefresh={async () => {
+                const refreshed = await storeService.getAccounts();
+                setAccounts(refreshed);
+                addLog('🔄 已刷新账号池');
+              }}
             />
           </div>
 

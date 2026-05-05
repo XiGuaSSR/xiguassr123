@@ -10,15 +10,39 @@ class AntiPopupSkill extends Skill {
     // 强制等待 2.5 秒，让网站各种慢吞吞的推广弹窗彻底弹出来（动画加载完）
     await this.randomDelay(page, 2000, 3000);
 
-    // 关键词库：只要页面出现这些字样，就判定有弹窗
-    const popupTexts = ['Dreamina AI for mobile', 'Copy link', 'Got it', '知道了', 'Remind me later', 'Try it now'];
+    // 关键词库：只放弹窗/推广/引导专属文案，不放通用 UI 词（如 Close/取消），避免误判正常页面元素
+    const popupTexts = [
+      // Dreamina 专属推广/引导弹窗
+      'Dreamina AI for mobile', 'Download the app', 'Get the app',
+      'What role best describes you', 'personalize your experience',
+      // 通用引导/跳过提示（这些词在正常编辑器 UI 里不会出现）
+      'Got it', 'Remind me later', 'Maybe later', 'Not now', 'No, thanks',
+      'I understand', 'Try it now',
+      // 中文引导专属（不含"关闭"/"取消"等通用操作词）
+      '知道了', '我知道了', '以后再说', '不感兴趣', '下次再说',
+      '稍后提醒', '限时优惠', '问卷调查', '新手引导',
+    ];
     let popupExists = false;
     
     for (const pt of popupTexts) {
-       if (await page.getByText(pt, { exact: false }).first().isVisible({ timeout: 1500 }).catch(() => false)) {
+       if (await page.getByText(pt, { exact: false }).first().isVisible({ timeout: 1000 }).catch(() => false)) {
           popupExists = true;
           break;
        }
+    }
+    
+    // 增强检测：如果没匹配到关键词，但页面上有明显的弹窗 DOM 结构，也视为有弹窗
+    if (!popupExists) {
+      const dialogSelectors = [
+          '[role="dialog"]', '[role="alertdialog"]',
+          '.arco-modal-content', '[class*="modal-content"]',
+          '[class*="dialog-content"]', '[class*="popup-content"]'
+      ].join(', ');
+      const dialog = page.locator(dialogSelectors).filter({ visible: true }).first();
+      if (await dialog.isVisible({ timeout: 500 }).catch(() => false)) {
+          console.log("⚠️ 发现未知内容的弹窗 DOM 结构！");
+          popupExists = true;
+      }
     }
     
     if (popupExists) {

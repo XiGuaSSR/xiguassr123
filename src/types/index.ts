@@ -35,5 +35,6 @@ export interface IAppConfig {
   unattended: boolean;
   ratio: string;
   duration: string;
+  driverMode: 'dom' | 'vision'; // 'dom'=极速DOM驱动, 'vision'=视觉Agent V2
   aiConfig?: IAiConfig;
 }

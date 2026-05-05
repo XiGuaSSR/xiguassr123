@@ -236,7 +236,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             />
             <span className="group-hover:text-white transition-colors">显示浏览器窗口</span>
           </label>
-          <label className="flex items-center space-x-2.5 text-xs text-gray-300 cursor-pointer group">
+          <label className="flex items-center space-x-2.5 text-xs text-gray-300 mb-2.5 cursor-pointer group">
             <input
               type="checkbox"
               checked={config.unattended}
@@ -245,7 +245,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
             />
             <span className="group-hover:text-white transition-colors">无人值守 (自动验证)</span>
           </label>
+          {/* 驱动模式切换 */}
+          <div className="mt-1">
+            <p className="text-[10px] text-gray-500 mb-1.5 uppercase tracking-wider">驱动模式</p>
+            <div className="flex rounded-lg overflow-hidden border border-white/[0.08] text-xs">
+              <button
+                onClick={() => setConfig({ ...config, driverMode: 'dom' })}
+                className={`flex-1 py-1.5 font-medium transition-all ${config.driverMode !== 'vision' ? 'bg-indigo-600 text-white' : 'bg-white/[0.03] text-gray-500 hover:text-gray-300'}`}
+              >
+                ⚡ 极速DOM
+              </button>
+              <button
+                onClick={() => setConfig({ ...config, driverMode: 'vision' })}
+                className={`flex-1 py-1.5 font-medium transition-all ${config.driverMode === 'vision' ? 'bg-cyan-600 text-white' : 'bg-white/[0.03] text-gray-500 hover:text-gray-300'}`}
+              >
+                👁️ 视觉Agent
+              </button>
+            </div>
+            <p className="text-[9px] text-gray-600 mt-1 leading-tight">
+              {config.driverMode === 'vision' ? '视觉Agent：截图驱动，适应任意UI变化，消耗更多Token' : '极速DOM：直接操作元素，速度快，Token消耗低'}
+            </p>
+          </div>
         </div>
+
 
         {/* 操作 */}
         <div className="p-4 border-b border-white/[0.06]">

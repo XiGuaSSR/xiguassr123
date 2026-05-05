@@ -1,187 +1,298 @@
 const { OpenAI } = require('openai');
 const Skill = require('../../core/Skill');
 
+/**
+ * AIVisionSkill V2 - 生产级视觉 Agent
+ *
+ * 三大核心升级：
+ * 1. 多轮对话记忆：AI 知道自己每一步做了什么，不再"失忆"
+ * 2. 扩展工具集：scroll / press_key / wait / upload_file 全覆盖
+ * 3. 反思机制：连续两步截图无变化时，AI 主动换策略
+ */
 class AIVisionSkill extends Skill {
     constructor() {
-        super('AIVisionSkill(大模型自动驾驶模式)');
+        super('AIVisionSkill(视觉Agent V2 · 多轮记忆)');
     }
 
     async execute(page, data) {
         const aiConfig = data.config.aiConfig;
         if (!aiConfig || !aiConfig.apiKey) {
-            throw new Error('未配置 AI 语言大模型参数 (apiKey)，无法启动 AI 视觉技能！');
+            throw new Error('未配置 AI 大模型参数 (apiKey)，无法启动视觉 Agent！');
         }
 
-        console.log(`\n========================================`);
-        console.log(`🤖 [V-Agent] 已连接大模型 API: ${aiConfig.model || 'gpt-4o'}`);
-        console.log(`========================================\n`);
+        let baseUrl = aiConfig.baseURL || 'https://api.openai.com/v1';
+        baseUrl = baseUrl.replace(/\/chat\/completions\/?$/, '');
 
-        const openai = new OpenAI({
-            apiKey: aiConfig.apiKey,
-            baseURL: aiConfig.baseURL || 'https://api.openai.com/v1',
-        });
+        const openai = new OpenAI({ apiKey: aiConfig.apiKey, baseURL: baseUrl });
+
+        console.log(`\n========================================`);
+        console.log(`🤖 [V-Agent V2] 多轮记忆视觉驾驶已启动 | 模型: ${aiConfig.model || 'gpt-4o'}`);
+        console.log(`========================================\n`);
 
         const shots = data.shots || [];
         for (let i = 0; i < shots.length; i++) {
-             const shot = shots[i];
-             
-             // 动态生成大模型的【系统指令/提示词】
-             const objective = `
-                你在操作一个视频生成工具。你的目标是：
-                1. 确保当前模式切换到了 "AI Video" (如果在别的模式，请点击切换)。
-                2. 设置视频比例为 ${data.config.ratio || '16:9'} (如果尚未设置)。
-                3. 设置时长为 ${data.config.duration || '5s'} (如果尚未设置)。
-                4. 在输入框(textarea)中输入这句提示词: "${shot.prompt}"。
-                5. 点击 "Generate" 或 "生成" 按钮提交。
-             `;
-             
-             console.log(`\n🎯 AI 接受第 ${i+1} 个分镜任务...`);
-             await this._runVisionLoop(page, openai, aiConfig.model || 'gpt-4o', objective);
-             
-             console.log(`✅ [${shot.uuid}] AI 判定分镜提交成功，进入排队等待...`);
-             await page.waitForTimeout(15000);
+            const shot = shots[i];
+
+            const objective = `
+你在操作一个叫做 Dreamina 的 AI 视频生成工具，需要完成第 ${i + 1} 个分镜的视频生成。
+具体步骤：
+1. 确保当前模式是 "AI Video"（如果不是，切换过去）。
+2. 设置视频比例为 ${data.config.ratio || '16:9'}。
+3. 设置视频时长为 ${shot.duration || data.config.duration || '5s'}。
+4. 在输入框中输入提示词（禁止换行）: "${shot.prompt.replace(/[\r\n]+/g, ' ').substring(0, 200)}"
+5. 点击"生成"或"Generate"按钮提交。
+6. 看到生成进度条或成功提示后，输出 done。
+
+⚠️ 重要规则：
+- 遇到任何弹窗/广告/引导，先关掉再继续主任务。
+- 如果某步失败了，换一种方法，不要重复同样操作超过 2 次。
+- 看到登录页面，直接输出 done（系统会处理登录）。
+            `.trim();
+
+            console.log(`\n🎯 [V-Agent] 接受第 ${i + 1}/${shots.length} 个分镜任务...`);
+            await this._runVisionLoop(page, openai, aiConfig.model || 'gpt-4o', objective, shot);
+
+            // 发出结构化状态日志，供前端解析更新分镜卡片颜色
+            console.log(`[STATUS:${shot.uuid || shot.id}:success]`);
+            console.log(`\n⏳ [V-Agent] 分镜 ${i + 1} 已提交，等待生成完成（120秒）...`);
+            await page.waitForTimeout(120000);
+            console.log(`✅ [V-Agent] 分镜 ${i + 1} 等待完毕，进入下一个...`);
         }
     }
 
-    async _runVisionLoop(page, openai, model, objective) {
-        let maxSteps = 12; // 防止大模型陷入死循环的硬性限制
-        let step = 0;
+    async _runVisionLoop(page, openai, model, objective, shot) {
+        const maxSteps = 15;
+        const conversationHistory = []; // ← 核心：多轮对话记忆
+        let lastFingerprint = '';
+        let sameScreenCount = 0;
 
-        while (step < maxSteps) {
-            step++;
-            console.log(`\n👀 AI 观察循环 [Step ${step}] - 正在解析网页 UI...`);
-            
-            // 1. 注入黑客脚本，把页面上所有的按钮、输入框加上红框和数字 ID
-            const elementsCount = await this._markInteractiveElements(page);
-            await page.waitForTimeout(800); // 等待红框渲染完毕
+        const systemPrompt = `You are an expert browser automation agent. Your objective: "${objective}"
 
-            // 2. 将标注好的页面截图转换为 Base64
-            const buffer = await page.screenshot({ type: 'jpeg', quality: 50 });
+All interactive elements are marked with red boxes and numeric IDs like [12].
+You execute ONE action per turn and receive an updated screenshot after each action.
+
+Reply ONLY with valid JSON:
+{
+  "thought": "What you see and why you chose this action",
+  "action": "click" | "type" | "scroll_down" | "scroll_up" | "press_key" | "wait" | "done",
+  "elementId": <number, required for click/type>,
+  "text": "<string, required for type>",
+  "key": "<string, required for press_key, e.g. Escape Enter Tab ArrowDown>",
+  "reason_done": "<string, required for done>"
+}
+
+Tool descriptions:
+- click: Click element by its red-box ID
+- type: Click element and type text (use pressSequentially)
+- scroll_down / scroll_up: Scroll the page 400px
+- press_key: Press a keyboard key
+- wait: Wait 2s for animations to finish
+- done: Task complete or unrecoverable error`;
+
+        for (let step = 1; step <= maxSteps; step++) {
+            console.log(`\n👀 [Step ${step}/${maxSteps}] 获取页面快照...`);
+
+            // 1. 标注可交互元素
+            await this._markInteractiveElements(page);
+            await page.waitForTimeout(400);
+
+            // 2. 截图并转为 base64
+            const buffer = await page.screenshot({ type: 'jpeg', quality: 60 });
             const base64Image = buffer.toString('base64');
-            const dataUrl = `data:image/jpeg;base64,${base64Image}`;
 
-            // 3. 立刻清理红框，防止挡住正常页面的后续交互操作
+            // 3. 立即清理标注（不影响后续交互）
             await this._cleanupMarks(page);
 
-            // 4. 定义发给大模型的 JSON 响应约束 (Schema)
-            const prompt = `
-            You are an autonomous web automation agent. Your objective is: "${objective}".
-            Look at the attached screenshot. ALL interactive elements are marked with red boxes and a numeric ID (e.g. [12]).
-            Based on the current screen state, decide the VERY NEXT SINGLE ACTION to progress towards the objective.
-            
-            You MUST output ONLY a valid JSON object matching this exact schema:
-            {
-              "thought": "A brief explanation of what you see and what you decided to do",
-              "action": "click" | "type" | "done",
-              "elementId": number (the ID of the element to interact with, REQUIRED if action is click or type),
-              "text": "text to type" (REQUIRED if action is type)
+            // 4. 反思机制：屏幕指纹对比
+            const fingerprint = base64Image.substring(0, 300);
+            if (fingerprint === lastFingerprint) {
+                sameScreenCount++;
+                if (sameScreenCount >= 2) {
+                    console.log(`⚠️ [反思] 连续 ${sameScreenCount} 步屏幕无变化，注入反思提示...`);
+                }
+            } else {
+                sameScreenCount = 0;
             }
-            
-            Rules:
-            1. If the current UI indicates the prompt is currently being submitted or generated, output action "done".
-            2. If you need to open a dropdown to select a ratio/model, "click" the dropdown trigger first. In the NEXT step you will see the options.
-            3. Do not assume you can do multiple actions. ONE action per response.
-            `;
+            lastFingerprint = fingerprint;
 
-            console.log("🧠 正在通过 API 将网页快照传给大模型思考...");
+            // 5. 构建本轮用户消息
+            const userContent = [];
+
+            if (sameScreenCount >= 2) {
+                userContent.push({
+                    type: 'text',
+                    text: `⚠️ 警告：屏幕已连续 ${sameScreenCount} 步无变化，你之前的操作可能没有生效。请仔细重新分析截图，尝试完全不同的方法。`
+                });
+            }
+
+            userContent.push({
+                type: 'text',
+                text: step === 1
+                    ? `Step ${step}: 这是当前页面状态，请决定第一个操作。`
+                    : `Step ${step}: 这是执行上一步后的最新页面状态，请继续推进目标。`
+            });
+
+            userContent.push({
+                type: 'image_url',
+                image_url: { url: `data:image/jpeg;base64,${base64Image}`, detail: 'high' }
+            });
+
+            // 6. 追加到对话历史
+            conversationHistory.push({ role: 'user', content: userContent });
+
+            // 7. 调用 AI（携带历史，但最多保留最近 8 条防止 token 爆炸）
+            const trimmedHistory = conversationHistory.length > 8
+                ? conversationHistory.slice(-8)
+                : conversationHistory;
+            console.log(`🧠 调用 AI（${trimmedHistory.length} 条历史记忆，总轮数 ${conversationHistory.length}）...`);
             let decision;
             try {
                 const response = await openai.chat.completions.create({
-                    model: model,
-                    response_format: { type: "json_object" },
+                    model,
+                    response_format: { type: 'json_object' },
                     messages: [
-                        {
-                            role: "user",
-                            content: [
-                                { type: "text", text: prompt },
-                                { type: "image_url", image_url: { url: dataUrl, detail: "high" } }
-                            ]
-                        }
+                        { role: 'system', content: systemPrompt },
+                        ...trimmedHistory
                     ]
                 });
                 decision = JSON.parse(response.choices[0].message.content);
+
+                // 将 AI 回复也追加到历史（形成完整多轮）
+                conversationHistory.push({
+                    role: 'assistant',
+                    content: response.choices[0].message.content
+                });
             } catch (apiErr) {
                 console.error(`💥 AI 接口调用失败: ${apiErr.message}`);
                 await page.waitForTimeout(3000);
                 continue;
             }
 
-            console.log(`🤖 AI 想法: ${decision.thought}`);
-            
+            console.log(`🤖 [思考] ${decision.thought}`);
+            const actionDesc = [
+                `动作: ${(decision.action || '').toUpperCase()}`,
+                decision.elementId ? `元素#${decision.elementId}` : '',
+                decision.text ? `文字: "${String(decision.text).substring(0, 30)}"` : '',
+                decision.key ? `按键: ${decision.key}` : '',
+            ].filter(Boolean).join(' | ');
+            console.log(`⚡ [决策] ${actionDesc}`);
+
+            // 8. 判断是否完成
             if (decision.action === 'done') {
-                console.log("🎉 AI 判断本分镜目标已全部达成！");
+                console.log(`🎉 [V-Agent] 任务达成: ${decision.reason_done || '目标完成'}`);
                 break;
             }
 
-            console.log(`⚡ 执行动作: [${decision.action.toUpperCase()}] -> 元素编号 ${decision.elementId}`);
+            // 9. 执行动作
+            await this._executeAction(page, decision);
+        }
+    }
 
-            // 5. 将大模型的 JSON 指令转换为 Playwright 的物理动作
-            try {
-                // 通过我们刚才注入并保留的 data-ai-mark-id 属性来精确定位
-                const targetLocator = page.locator(`[data-ai-mark-id="${decision.elementId}"]`).first();
-                
-                // 确保元素可见且存在
-                await targetLocator.scrollIntoViewIfNeeded().catch(()=>{});
-                
-                if (decision.action === 'click') {
-                    await targetLocator.click({ force: true });
-                } else if (decision.action === 'type') {
-                    await targetLocator.fill('');
-                    await this.typeHumanLike(targetLocator, decision.text);
+    async _executeAction(page, decision) {
+        try {
+            switch (decision.action) {
+                case 'click': {
+                    const el = page.locator(`[data-ai-mark-id="${decision.elementId}"]`).first();
+                    await el.scrollIntoViewIfNeeded().catch(() => {});
+                    await el.click({ force: true });
+                    await page.waitForTimeout(1500);
+                    break;
                 }
-                // 等待页面发生变化 (给点时间让下拉框弹出来，或者等页面跳转)
-                await page.waitForTimeout(2500);
-            } catch (err) {
-                console.error(`💥 AI 指导的物理操作失败: 元素 [${decision.elementId}] 可能被遮挡或不存在。自动重试...`);
-                await page.waitForTimeout(1000);
+                case 'type': {
+                    const el = page.locator(`[data-ai-mark-id="${decision.elementId}"]`).first();
+                    await el.scrollIntoViewIfNeeded().catch(() => {});
+                    await el.focus();
+                    await page.waitForTimeout(200);
+                    await el.pressSequentially(String(decision.text || ''), { delay: 40 });
+                    await page.waitForTimeout(800);
+                    break;
+                }
+                case 'scroll_down': {
+                    await page.evaluate(() => window.scrollBy(0, 400));
+                    await page.waitForTimeout(600);
+                    break;
+                }
+                case 'scroll_up': {
+                    await page.evaluate(() => window.scrollBy(0, -400));
+                    await page.waitForTimeout(600);
+                    break;
+                }
+                case 'press_key': {
+                    await page.keyboard.press(decision.key || 'Escape');
+                    await page.waitForTimeout(800);
+                    break;
+                }
+                case 'wait': {
+                    console.log(`⏳ AI 主动等待 2 秒（等待页面加载/动画）...`);
+                    await page.waitForTimeout(2000);
+                    break;
+                }
+                default:
+                    console.warn(`⚠️ 未知动作类型: ${decision.action}，跳过。`);
             }
+        } catch (err) {
+            console.error(`💥 执行 [${decision.action}] 失败: ${err.message}，继续下一步...`);
+            await page.waitForTimeout(500);
         }
     }
 
     async _markInteractiveElements(page) {
         return await page.evaluate(() => {
-            // 选择页面上所有具有交互意义的元素
-            const selectors = 'button, a, input, textarea, [role="button"], [role="menuitem"], [role="option"], [role="tab"], .arco-select';
+            const selectors = [
+                'button', 'a', 'input', 'textarea',
+                '[role="button"]', '[role="menuitem"]', '[role="option"]',
+                '[role="tab"]', '[role="combobox"]',
+                '[class*="select"]', '[contenteditable="true"]'
+            ].join(', ');
+
+            const NAV_BLACKLIST = [
+                'create', 'explore', 'home', 'projects', 'assets', 'library',
+                '创作', '探索', '首页', '项目', '资产', '素材库', 'dreamina', 'capcut'
+            ];
+
             const elements = document.querySelectorAll(selectors);
             let counter = 1;
+
             elements.forEach((el) => {
                 const rect = el.getBoundingClientRect();
-                // 过滤掉不可见、尺寸太小的元素
-                if (rect.width > 5 && rect.height > 5 && rect.top >= 0 && rect.top <= window.innerHeight) {
-                    // 打上唯一的 ID
-                    el.setAttribute('data-ai-mark-id', counter);
-                    
-                    // 绘制数字标签
-                    const label = document.createElement('div');
-                    label.className = 'ai-vision-mark-label';
-                    label.innerText = `[${counter}]`;
-                    label.style.position = 'absolute';
-                    label.style.left = `${rect.left + window.scrollX}px`;
-                    label.style.top = `${rect.top + window.scrollY}px`;
-                    label.style.background = '#FF0000';
-                    label.style.color = '#FFFFFF';
-                    label.style.fontSize = '12px';
-                    label.style.fontWeight = '900';
-                    label.style.zIndex = '999999';
-                    label.style.padding = '2px 4px';
-                    label.style.pointerEvents = 'none';
-                    document.body.appendChild(label);
-                    
-                    // 绘制红色边框
-                    const box = document.createElement('div');
-                    box.className = 'ai-vision-mark-box';
-                    box.style.position = 'absolute';
-                    box.style.left = `${rect.left + window.scrollX}px`;
-                    box.style.top = `${rect.top + window.scrollY}px`;
-                    box.style.width = `${rect.width}px`;
-                    box.style.height = `${rect.height}px`;
-                    box.style.border = '2px solid rgba(255, 0, 0, 0.7)';
-                    box.style.zIndex = '999998';
-                    box.style.pointerEvents = 'none';
-                    document.body.appendChild(box);
+                if (rect.width <= 5 || rect.height <= 5) return;
+                if (rect.top < -100 || rect.top > window.innerHeight + 100) return;
 
-                    counter++;
+                // 过滤全站导航链接
+                if (el.tagName.toLowerCase() === 'a') {
+                    const href = el.getAttribute('href') || '';
+                    const text = (el.innerText || '').toLowerCase();
+                    if (href && !href.startsWith('#') && !href.startsWith('javascript:')) return;
+                    if (NAV_BLACKLIST.some(kw => text.includes(kw))) return;
                 }
+
+                el.setAttribute('data-ai-mark-id', counter);
+
+                // 数字标签（fixed 定位确保截图位置准确）
+                const label = document.createElement('div');
+                label.className = 'ai-vision-mark-label';
+                label.innerText = `[${counter}]`;
+                Object.assign(label.style, {
+                    position: 'fixed', left: `${rect.left}px`, top: `${rect.top}px`,
+                    background: '#FF0000', color: '#FFFFFF', fontSize: '11px',
+                    fontWeight: '900', zIndex: '2147483647', padding: '1px 3px',
+                    pointerEvents: 'none', lineHeight: '1.2',
+                    fontFamily: 'monospace', borderRadius: '2px',
+                });
+                document.body.appendChild(label);
+
+                // 红色边框
+                const box = document.createElement('div');
+                box.className = 'ai-vision-mark-box';
+                Object.assign(box.style, {
+                    position: 'fixed', left: `${rect.left}px`, top: `${rect.top}px`,
+                    width: `${rect.width}px`, height: `${rect.height}px`,
+                    border: '1.5px solid rgba(255,0,0,0.8)', zIndex: '2147483646',
+                    pointerEvents: 'none', boxSizing: 'border-box',
+                });
+                document.body.appendChild(box);
+
+                counter++;
             });
             return counter - 1;
         });
@@ -189,9 +300,9 @@ class AIVisionSkill extends Skill {
 
     async _cleanupMarks(page) {
         await page.evaluate(() => {
-            // 清理视觉遮挡物，但不删除 data-ai-mark-id 属性，因为后面还要靠它点击
             document.querySelectorAll('.ai-vision-mark-label, .ai-vision-mark-box').forEach(e => e.remove());
         });
     }
 }
+
 module.exports = AIVisionSkill;

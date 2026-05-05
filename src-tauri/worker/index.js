@@ -49,14 +49,21 @@ async function main() {
     // 2. 挂载防弹窗干扰系统
     agent.addSkill(new AntiPopupSkill());
     
-    // 3. 核心大模型技能 (AIDomSkill)
+    // 3. 根据 driverMode 动态加载核心驱动技能
     if (!config.aiConfig || !config.aiConfig.apiKey) {
-        console.error("💥 致命错误：未检测到 AI 语言模型配置！系统已废弃硬编码脚本。");
+        console.error("💥 致命错误：未检测到 AI 语言模型配置！");
         throw new Error("请在前端界面选择或填写有效的大模型 API Key。");
     }
-    console.log(`🌟 核心驱动：【纯文本 DOM 语义全自动控制】启动 | 模型: ${config.aiConfig.model}`);
-    const AIDomSkill = require('./skills/dreamina/AIDomSkill');
-    agent.addSkill(new AIDomSkill());
+
+    if (config.driverMode === 'vision') {
+        console.log(`🌟 核心驱动：【视觉 Agent V2 · 多轮记忆】启动 | 模型: ${config.aiConfig.model}`);
+        const AIVisionSkill = require('./skills/dreamina/AIVisionSkill');
+        agent.addSkill(new AIVisionSkill());
+    } else {
+        console.log(`🌟 核心驱动：【极速 DOM 语义】启动 | 模型: ${config.aiConfig.model}`);
+        const AIDomSkill = require('./skills/dreamina/AIDomSkill');
+        agent.addSkill(new AIDomSkill());
+    }
 
     // ===================================
     

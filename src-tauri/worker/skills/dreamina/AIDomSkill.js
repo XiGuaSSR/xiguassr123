@@ -20,9 +20,12 @@ class AIDomSkill extends Skill {
         // 自动抹平路径差异，完美兼容 SDK
         baseUrl = baseUrl.replace(/\/chat\/completions\/?$/, '');
 
-        const openai = new OpenAI({
-            apiKey: aiConfig.apiKey,
-            baseURL: baseUrl,
+        const openai = new OpenAI({ apiKey: aiConfig.apiKey, baseURL: baseUrl });
+
+        // 🛡️ 拦截浏览器原生弹窗（alert/confirm/beforeunload），永久自动 dismiss
+        page.on('dialog', async dialog => {
+            console.log(`🛡️ [守卫] 拦截到原生浏览器弹窗: ${dialog.type()} - "${dialog.message().substring(0, 60)}"`);
+            await dialog.dismiss().catch(() => {});
         });
 
         const shots = data.shots || [];
@@ -30,32 +33,52 @@ class AIDomSkill extends Skill {
              const shot = shots[i];
              
              console.log(`\n🎯 AI 接受第 ${i+1} 个分镜任务...`);
-             
-             console.log(`\n▶️ [极速生成链路] 开始物理注入配置与提示词...`);
-             
-             // 1. 先确保切换到了 AI Video 模式
-             await this._fastPhysicalJump(page);
-             
-             // 2. 物理极速配置：设置比例、时长，并注入提示词和点击生成！
-             const success = await this._fastPhysicalExecute(page, shot, data.config);
-             
-             if (success) {
-                 console.log(`✅ [${shot.uuid}] 极速物理注入完毕！无需大模型介入！`);
-             } else {
-                 console.log(`⚠️ 物理注入遇到异常，正在呼叫大模型兜底...`);
-                 // 这里保留原来的大模型代码作为备胎（如果 UI 大改了，物理点击失效，大模型会站出来）
-                 const objective = `这是一次视频生成任务，你需要完成：
+             console.log(`\\n▶️ [极速生成链路] 开始物理...`);
+
+             // 🛡️ 启动后台弹窗守卫（每 3 秒检查一次，与主流程完全并行）
+             const bgWatcher = setInterval(async () => {
+                 await this._handleUnknownDialog(page).catch(() => {});
+             }, 3000);
+
+             try {
+                 // 1. 先确保切换到了 AI Video 模式
+                 await this._fastPhysicalJump(page);
+
+                 // 2. 物理极速配置：设置比例、时长，并注入提示词和点击生成！
+                 const result = await this._fastPhysicalExecute(page, shot, data.config);
+
+                 if (result === 'account_banned') {
+                     console.log(`❌ [致命错误] 账号已被风控限制 (unusual activity)！终止当前账号的全部任务。`);
+                     console.log(`[STATUS:${shot.uuid}:failed]`);
+                     throw new Error('account_banned'); // 抛出错误以中止 Agent 后续技能和分镜
+                 } else if (result === 'generation_failed') {
+                     // 生成被风控/报错，跳过这个分镜，不重试
+                     console.log(`⚠️ [${shot.uuid}] 生成失败/被拒，已跳过。`);
+                     console.log(`[STATUS:${shot.uuid}:failed]`);
+                     continue; // 提前进入下一次循环，不再执行下面的"等待队列"逻辑
+                 } else if (!result) {
+                     // 输入步骤失败，呼叫 AI DOM Loop 居底
+                     console.log(`⚠️ 物理注入遇到异常，正在呼叫大模型居底...`);
+                     const objective = `这是一次视频生成任务，你需要完成：
 1. 确保处于 AI Video 模式。2. 设置比例为 ${data.config.ratio || '16:9'}。3. 时长为 ${data.config.duration || '5s'}。
 4. 在核心输入区输入提示词: "${shot.prompt}"。5. 点击向上箭头生成按钮。最后返回 done。`;
-                 await this._runDOMLoop(page, openai, aiConfig.model, objective);
+                     await this._runDOMLoop(page, openai, aiConfig.model, objective);
+                     console.log(`[STATUS:${shot.uuid}:success]`);
+                 } else {
+                     // 成功
+                     console.log(`✅ [${shot.uuid}] 极速物理注入完毕！`);
+                     console.log(`[STATUS:${shot.uuid}:success]`);
+                 }
+
+                 // 动态校验任务进入后台队列
+                 console.log(`⏳ 等待任务进入后台队列...`);
+                 await Promise.race([
+                     page.waitForSelector('.generating, .progress, [class*="success"]', { timeout: 4000 }).catch(() => {}),
+                     page.waitForTimeout(4000)
+                 ]);
+             } finally {
+                 clearInterval(bgWatcher);
              }
-             
-             // 3. 动态校验任务进入后台队列
-             console.log(`⏳ 等待任务进入后台队列...`);
-             await Promise.race([
-                 page.waitForSelector('.generating, .progress, [class*="success"]', { timeout: 4000 }).catch(() => {}),
-                 page.waitForTimeout(4000)
-             ]);
         }
     }
 
@@ -118,7 +141,9 @@ class AIDomSkill extends Skill {
                         // 方案B：点击可见的上传区域，劫持弹出的文件选择器
                         const [fileChooser] = await Promise.all([
                             page.waitForEvent('filechooser', { timeout: 5000 }),
-                            page.getByText(/Reference|上传/).first().click({ force: true })
+                            page.getByRole('button', { name: /Reference|上传/ }).first().click({ force: true }).catch(() => 
+                                page.getByText(/Reference|上传/).first().click({ force: true })
+                            )
                         ]);
                         await fileChooser.setFiles(shot.imagePaths);
                         await page.waitForTimeout(3000);
@@ -241,11 +266,73 @@ class AIDomSkill extends Skill {
             console.log(`👉 按下回车提交生成！`);
             await page.keyboard.press('Enter');
             console.log(`✅ 回车已按下，任务提交成功！`);
-            
-            console.log(`⏳ 停留 2 分钟等待生成...`);
-            await page.waitForTimeout(120000); // 120 seconds
+
+            // 立即检测"Before you continue"版权确认弹窗（上传内容后首次生成会出现）
+            await page.waitForTimeout(1500);
+            const confirmDialog = page.getByText('Before you continue').first();
+            let confirmAttempts = 0;
+            while (await confirmDialog.isVisible({ timeout: 1500 }).catch(() => false) && confirmAttempts < 3) {
+                console.log(`⚠️ 检测到版权确认弹窗 "Before you continue"，正在点击 Confirm... (尝试 ${confirmAttempts + 1})`);
+                const confirmBtn = page.getByRole('button', { name: 'Confirm', exact: true }).first();
+                if (await confirmBtn.isVisible({ timeout: 1000 }).catch(() => false)) {
+                    await confirmBtn.click({ force: true }).catch(() => {});
+                } else {
+                    // Fallback 如果 button role 找不到
+                    await page.locator('button').filter({ hasText: 'Confirm' }).last().click({ force: true }).catch(() => {});
+                }
+                await page.waitForTimeout(1500);
+                confirmAttempts++;
+            }
+            if (await confirmDialog.isVisible({ timeout: 500 }).catch(() => false)) {
+                 console.log(`🚨 Confirm 弹窗顽固不化，尝试盲敲回车...`);
+                 await page.keyboard.press('Enter');
+                 await page.waitForTimeout(1000);
+            }
+            console.log(`✅ Confirm 流程结束，继续生成！`);
+
+            // 智能等待生成（替代硬等 120 秒）：每 10 秒巡检一次异常状态
+            console.log(`⏳ 开始智能等待生成（最多 120 秒）...`);
+            const waitStart = Date.now();
+            const maxWait = 120000;
+            let generationFailed = false;
+
+            while (Date.now() - waitStart < maxWait) {
+                await page.waitForTimeout(10000);
+
+                // 检测"Something went wrong"报错弹窗
+                const somethingWrong = page.getByText('Something went wrong').first();
+                if (await somethingWrong.isVisible({ timeout: 500 }).catch(() => false)) {
+                    console.log(`🔄 检测到 "Something went wrong" 弹窗，点击 Refresh 刷新...`);
+                    const refreshBtn = page.getByRole('button', { name: 'Refresh', exact: true }).first();
+                    if (await refreshBtn.isVisible({ timeout: 500 }).catch(() => false)) {
+                        await refreshBtn.click({ force: true }).catch(() => {});
+                    } else {
+                        await page.getByText('Refresh').last().click({ force: true }).catch(() => {});
+                    }
+                    await page.waitForTimeout(5000);
+                    console.log(`🔄 页面已刷新，重新跳转至生成页面...`);
+                    generationFailed = true;
+                    break;
+                }
+
+                // 检测"unusual activity"账号风控报错（出现在历史记录中）
+                const unusualActivity = page.getByText('unusual activity').first();
+                if (await unusualActivity.isVisible({ timeout: 500 }).catch(() => false)) {
+                    console.log(`🚨 检测到账号异常活动报错（unusual activity），账号已被风控限制！`);
+                    return 'account_banned';
+                }
+
+                // ✅ bgWatcher 已在后台每 3 秒处理未知弹窗，这里只负责已知错误列表
+                console.log(`⏳ 生成中... 已等待 ${Math.round((Date.now() - waitStart) / 1000)}s`);
+            }
+
+            if (generationFailed) {
+                console.log(`⚠️ 本分镜生成遇到错误，已中止等待。`);
+                return 'generation_failed'; // 区分于输入失败（false），让上层能正确路由
+            }
+
             console.log(`✅ 停留结束，准备进入下一分镜`);
-            
+
             return true;
         } catch (e) {
             console.error(`💥 物理注入中途失败，可能是 UI 变动:`, e);
@@ -440,6 +527,90 @@ You MUST reply ONLY with a valid JSON object matching this exact schema:
             });
             return domTree;
         });
+    }
+
+    /**
+     * 🛡️ 智能弹窗守卫 — 零 API 调用
+     * 检测任意 dialog/modal，按优先级匹配按钮，有危险词则返回 'danger' 阻断流程
+     */
+    async _handleUnknownDialog(page) {
+        // 1. 检测是否有可见的 dialog
+        const dialogSelectors = [
+            '[role="dialog"]', '[role="alertdialog"]',
+            '.arco-modal-content', '[class*="modal-content"]',
+            '[class*="dialog-content"]', '[class*="popup-content"]'
+        ].join(', ');
+        const dialog = page.locator(dialogSelectors).filter({ visible: true }).first();
+        if (!await dialog.isVisible({ timeout: 300 }).catch(() => false)) return 'none';
+
+        // 2. 读取弹窗完整文字，检查危险词（账号封禁/违规等严重情况）
+        const dialogText = (await dialog.innerText().catch(() => '')).toLowerCase();
+        console.log(`🛡️ [守卫] 检测到弹窗，内容摘要: "${dialogText.substring(0, 80)}..."`);
+
+        const DANGER_KEYWORDS = ['suspended', 'banned', 'violation', 'terminated', 'permanently', 'appeal'];
+        for (const kw of DANGER_KEYWORDS) {
+            if (dialogText.includes(kw)) {
+                console.log(`🚨 [守卫] 弹窗含危险关键词 "${kw}"，阻断生成！`);
+                return 'danger';
+            }
+        }
+
+        // 3. 提取弹窗内所有按钮
+        const btnLocators = await dialog.locator('button, [role="button"]').all();
+        const buttons = [];
+        for (const btn of btnLocators) {
+            const text = (await btn.innerText().catch(() => '')).trim();
+            if (text) buttons.push({ text, btn });
+        }
+        console.log(`🛡️ [守卫] 找到 ${buttons.length} 个按钮: [${buttons.map(b => b.text).join(', ')}]`);
+
+        // 4. 正面按钮优先级列表（点了能继续的）
+        const POSITIVE = [
+            'confirm', 'ok', 'continue', 'got it', 'i understand', 'proceed',
+            'refresh', 'try again', 'retry', 'done', 'accept', 'agree',
+            '确认', '好的', '知道了', '继续', '同意', '接受', '完成'
+        ];
+        // 5. 关闭按钮次级优先
+        const CLOSE = ['close', 'dismiss', 'skip', '关闭', '跳过', '取消'];
+
+        // 优先匹配正面按钮
+        for (const keyword of POSITIVE) {
+            for (const { text, btn } of buttons) {
+                if (text.toLowerCase().includes(keyword)) {
+                    console.log(`🔧 [守卫] 点击正面按钮: "${text}"`);
+                    await btn.click({ force: true }).catch(() => {});
+                    await page.waitForTimeout(800);
+                    return 'handled';
+                }
+            }
+        }
+
+        // 次级匹配关闭按钮
+        for (const keyword of CLOSE) {
+            for (const { text, btn } of buttons) {
+                if (text.toLowerCase().includes(keyword)) {
+                    console.log(`🔧 [守卫] 点击关闭按钮: "${text}"`);
+                    await btn.click({ force: true }).catch(() => {});
+                    await page.waitForTimeout(800);
+                    return 'handled';
+                }
+            }
+        }
+
+        // 找关闭图标（X 按钮）
+        const closeIcon = dialog.locator('[aria-label="Close"], [aria-label="关闭"], [class*="close-icon"], [class*="close-btn"]').first();
+        if (await closeIcon.isVisible({ timeout: 300 }).catch(() => false)) {
+            console.log(`🔧 [守卫] 点击关闭图标 X`);
+            await closeIcon.click({ force: true }).catch(() => {});
+            await page.waitForTimeout(800);
+            return 'handled';
+        }
+
+        // 兜底：ESC 键
+        console.log(`🔧 [守卫] 无可用按钮，注入 ESC 键...`);
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(500);
+        return 'handled';
     }
 }
 module.exports = AIDomSkill;

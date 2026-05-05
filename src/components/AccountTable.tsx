@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
 import { IAccount } from '../types';
-import { X, Plus, Save, Users } from 'lucide-react';
+import { X, Plus, Save, Users, RefreshCw } from 'lucide-react';
 
 interface AccountTableProps {
   accounts: IAccount[];
   onAddAccount: (account: Omit<IAccount, 'id'>) => Promise<void>;
   onDeleteAccount: (id: number) => Promise<void>;
   onImportAccounts: () => Promise<void>;
+  onRefresh: () => Promise<void>;
 }
 
-export const AccountTable: React.FC<AccountTableProps> = ({ accounts, onAddAccount, onDeleteAccount, onImportAccounts }) => {
+export const AccountTable: React.FC<AccountTableProps> = ({ accounts, onAddAccount, onDeleteAccount, onImportAccounts, onRefresh }) => {
   const [isAdding, setIsAdding] = useState(false);
   const [newAcc, setNewAcc] = useState({ email: '', password: '' });
 
@@ -45,6 +46,13 @@ export const AccountTable: React.FC<AccountTableProps> = ({ accounts, onAddAccou
             title="批量导入 JSON"
           >
             导入 JSON
+          </button>
+          <button 
+            onClick={onRefresh}
+            className="bg-white/[0.05] hover:bg-indigo-500/15 hover:text-indigo-400 text-gray-400 p-1.5 rounded-lg transition-all border border-white/[0.04] hover:border-indigo-500/25 active:scale-95"
+            title="刷新账号池"
+          >
+            <RefreshCw className="w-3 h-3" />
           </button>
         </div>
       </div>
