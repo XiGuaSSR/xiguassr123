@@ -105,6 +105,7 @@ export default function App() {
     ratio: '16:9',
     duration: '5s',
     driverMode: 'dom',
+    registerMode: false,
     aiConfig: {
       apiKey: '',
       baseURL: 'https://api.openai.com/v1',

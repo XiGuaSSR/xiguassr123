@@ -6,7 +6,7 @@
 
 本项目采用了当前最高效、最安全的现代桌面应用架构：
 
-*   **前端（UI 渲染）**: React 18 + TypeScript + Vite + Tailwind CSS v4。强调极致的高响应和现代化暗黑模式（Dark Mode）设计。
+*   **前端（UI 渲染）**: React 19 + TypeScript + Vite + Tailwind CSS v4。强调极致的高响应和现代化暗黑模式（Dark Mode）设计。
 *   **后端（系统底层管控）**: Tauri v2 (基于 Rust)。提供极小的应用体积与系统级操作的安全性。
 *   **自动化引擎（Sidecar）**: Playwright (运行于纯 Node.js 环境)。被配置为独立的 Worker，由 Tauri 进程唤起并管理生命周期。
 *   **核心 Tauri 扩展插件**:
@@ -24,8 +24,18 @@
 **数据流转路线**：
 `用户界面(React)` -> 序列化参数 -> `Tauri Command (Shell)` -> `Node.js Process (Worker)` -> `Playwright (Chrome)` -> 实时日志流 -> `用户界面控制台`。
 
-**自动化执行链路（6 步）**：
-1. 登录巡检 (`LoginSkill`) → 弹窗清理 (`AntiPopupSkill`) → 模式切换 AI Video (`_fastPhysicalJump`)
+**自动化执行链路（6 + 1 步）**：
+
+身份认证阶段（LoginSkill 与 RegisterSkill 互斥，由 UI `registerMode` 开关控制）：
+
+| 模式 | Skill | 路径 |
+|------|-------|------|
+| 登录模式（默认） | `LoginSkill` | Sign in → Continue with email → 填邮箱密码 → Continue → 校验登录态 → 处理新用户引导弹窗 |
+| 注册模式 | `RegisterSkill` | Sign in → Continue with email → **Sign up** → Create an account 表单 → 填邮箱密码 → Continue → 等待验证码页面 |
+
+视频生成阶段：
+
+1. 弹窗清理 (`AntiPopupSkill`) → 模式切换 AI Video (`_fastPhysicalJump`)
 2. 设置视频比例（全局配置）+ 设置视频时长（分镜级别 `shot.duration`）
 3. 参考图上传 (`setInputFiles` 注入隐藏 `input[type="file"]`)
 4. @mention 角色引用（`editor.focus()` → `pressSequentially('@')` → 等 2 秒 → `ArrowDown` + `Enter` 选择 → 输入角色名）
@@ -60,9 +70,11 @@ jimengAuto/
 │   │   ├── skills/       # 技能模块 (可插拔架构)
 │   │   │   ├── system/              # 系统级技能
 │   │   │   │   ├── LoginSkill.js    # 登录态巡检 (45s 超时, 仅判定 Sign in / Upgrade)
+│   │   │   │   ├── RegisterSkill.js # 注册新账号 (Sign up → Create account → 验证码等待)
 │   │   │   │   └── AntiPopupSkill.js# 弹窗/蒙版自动清理
 │   │   │   └── dreamina/           # Dreamina 平台专属技能
-│   │   │       └── AIDomSkill.js   # 核心 AI DOM 自动化 (物理注入 + @mention + LLM 兜底)
+│   │   │       ├── AIDomSkill.js   # 核心 AI DOM 自动化 (物理注入 + @mention + LLM 兜底)
+│   │   │       └── AIVisionSkill.js# 视觉 Agent V2 (截图驱动 + 多轮记忆)
 │   │   └── package.json  # 引擎特有依赖配置 (需独立 npm install & npx playwright install)
 │   ├── Cargo.toml        # Rust 包依赖配置
 │   └── tauri.conf.json   # 桌面端全局配置 (端口 5180, 窗口信息等)
@@ -105,7 +117,24 @@ jimengAuto/
 | `imagePaths` | ❌ | 参考图路径数组，支持 `imagePath`（单路径兼容） |
 | `characters` | ❌ | 角色名数组，与 `imagePaths` 一一对应，驱动 @mention |
 
-## 6. 关键技术决策
+## 7. 应用配置 (IAppConfig)
+
+Sidebar 配置项传递至 Worker 的 `config` 对象：
+
+| 字段 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `threads` | `number` | `1` | 并发线程数，最多不超过账号数 |
+| `ratio` | `string` | `"16:9"` | 视频比例 |
+| `duration` | `string` | `"5s"` | 全局默认视频时长 |
+| `showBrowser` | `boolean` | `true` | 是否显示浏览器窗口 |
+| `unattended` | `boolean` | `true` | 无人值守模式 |
+| `registerMode` | `boolean` | `false` | **注册模式开关**：`true` 时走 RegisterSkill 注册新账号，`false` 时走 LoginSkill 登录 |
+| `driverMode` | `"dom"` \| `"vision"` | `"dom"` | 驱动模式 |
+| `aiConfig` | `IAiConfig` | - | 大模型配置 |
+
+**注意**：`registerMode` 与 LoginSkill **互斥**。开启后 Worker 跳过登录巡检，直接走注册流程（Sign up → 填表 → 验证码）。关闭则走原有登录流程。
+
+## 8. 关键技术决策
 
 *   **`focus()` 而非 `click()`**：TipTap 编辑器中使用 `focus()` 获取焦点，`click({ force: true })` 会导致焦点跳转和页面滚动。
 *   **`pressSequentially('@')` 而非 `keyboard.type('@')`**：在编辑器元素上直接调用，确保 React 输入事件正确触发。

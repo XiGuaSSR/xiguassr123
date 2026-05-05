@@ -69,7 +69,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 Keep these notes in sync with the current implementation when working on Jimeng Auto.
 
 **Core Technology Stack**:
-- Frontend: React 18, TypeScript, Vite, Tailwind CSS v4.
+- Frontend: React 19, TypeScript, Vite, Tailwind CSS v4.
 - Backend/Desktop: Tauri v2 (Rust).
 - Automation Engine: Playwright (Node.js script, triggered via Tauri shell plugin).
 

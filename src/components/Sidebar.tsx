@@ -245,6 +245,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
             />
             <span className="group-hover:text-white transition-colors">无人值守 (自动验证)</span>
           </label>
+          {/* 注册模式 */}
+          <label className="flex items-center space-x-2.5 text-xs text-gray-300 mb-2.5 cursor-pointer group">
+            <input
+              type="checkbox"
+              checked={config.registerMode || false}
+              onChange={(e) => setConfig({ ...config, registerMode: e.target.checked })}
+              className="w-3.5 h-3.5 rounded bg-[#0f0f1a] border-amber-500/30 text-amber-500 focus:ring-amber-500/30"
+            />
+            <span className="group-hover:text-white transition-colors">注册模式（新账号注册）</span>
+          </label>
+          {config.registerMode && (
+            <p className="text-[9px] text-amber-400/60 mb-2 ml-6 leading-tight">⚠️ 启用后跳过登录，走注册流程创建新账号</p>
+          )}
           {/* 驱动模式切换 */}
           <div className="mt-1">
             <p className="text-[10px] text-gray-500 mb-1.5 uppercase tracking-wider">驱动模式</p>

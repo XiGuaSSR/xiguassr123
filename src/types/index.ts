@@ -36,5 +36,6 @@ export interface IAppConfig {
   ratio: string;
   duration: string;
   driverMode: 'dom' | 'vision'; // 'dom'=极速DOM驱动, 'vision'=视觉Agent V2
+  registerMode?: boolean;        // true=注册模式（新账号），false=登录模式（默认）
   aiConfig?: IAiConfig;
 }

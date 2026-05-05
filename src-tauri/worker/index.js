@@ -3,6 +3,7 @@ const Agent = require('./core/Agent');
 
 // 系统级技能
 const LoginSkill = require('./skills/system/LoginSkill');
+const RegisterSkill = require('./skills/system/RegisterSkill');
 const AntiPopupSkill = require('./skills/system/AntiPopupSkill');
 // 业务级技能 (动态引入)
 
@@ -44,8 +45,13 @@ async function main() {
     // 编排技能流 (Skill Workflow)
     // ===================================
     
-    // 1. 挂载登录防区系统
-    agent.addSkill(new LoginSkill());
+    // 1. 挂载身份认证系统（注册模式与登录模式互斥）
+    if (config.registerMode) {
+        console.log("🆕 注册模式已开启，将跳过登录，走注册流程...");
+        agent.addSkill(new RegisterSkill());
+    } else {
+        agent.addSkill(new LoginSkill());
+    }
     // 2. 挂载防弹窗干扰系统
     agent.addSkill(new AntiPopupSkill());
     
