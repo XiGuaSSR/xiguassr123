@@ -1,16 +1,17 @@
 import React, { useState } from 'react';
 import { IAccount } from '../types';
-import { X, Plus, Save, Users, RefreshCw } from 'lucide-react';
+import { X, Plus, Save, Users, RefreshCw, FileText } from 'lucide-react';
 
 interface AccountTableProps {
   accounts: IAccount[];
   onAddAccount: (account: Omit<IAccount, 'id'>) => Promise<void>;
   onDeleteAccount: (id: number) => Promise<void>;
   onImportAccounts: () => Promise<void>;
+  onImportTxt: () => Promise<void>;
   onRefresh: () => Promise<void>;
 }
 
-export const AccountTable: React.FC<AccountTableProps> = ({ accounts, onAddAccount, onDeleteAccount, onImportAccounts, onRefresh }) => {
+export const AccountTable: React.FC<AccountTableProps> = ({ accounts, onAddAccount, onDeleteAccount, onImportAccounts, onImportTxt, onRefresh }) => {
   const [isAdding, setIsAdding] = useState(false);
   const [newAcc, setNewAcc] = useState({ email: '', password: '' });
 
@@ -48,6 +49,13 @@ export const AccountTable: React.FC<AccountTableProps> = ({ accounts, onAddAccou
             导入 JSON
           </button>
           <button 
+            onClick={onImportTxt}
+            className="bg-white/[0.05] border border-white/[0.06] hover:border-amber-500/30 hover:bg-amber-500/10 text-gray-400 hover:text-amber-400 px-2.5 py-1 rounded-lg text-[10px] font-medium transition-all active:scale-95 flex items-center"
+            title="导入 TXT（邮箱----密码----client_id----refresh_token）"
+          >
+            <FileText className="w-3 h-3 mr-1" /> 导入 TXT
+          </button>
+          <button 
             onClick={onRefresh}
             className="bg-white/[0.05] hover:bg-indigo-500/15 hover:text-indigo-400 text-gray-400 p-1.5 rounded-lg transition-all border border-white/[0.04] hover:border-indigo-500/25 active:scale-95"
             title="刷新账号池"
@@ -65,6 +73,7 @@ export const AccountTable: React.FC<AccountTableProps> = ({ accounts, onAddAccou
               <th className="py-2.5 px-4 font-semibold w-10">#</th>
               <th className="py-2.5 px-4 font-semibold">邮箱</th>
               <th className="py-2.5 px-4 font-semibold">密码</th>
+              <th className="py-2.5 px-4 font-semibold w-12">Token</th>
               <th className="py-2.5 px-4 font-semibold w-16">状态</th>
               <th className="py-2.5 px-4 font-semibold text-right w-10"></th>
             </tr>
@@ -79,6 +88,7 @@ export const AccountTable: React.FC<AccountTableProps> = ({ accounts, onAddAccou
                 <td className="py-3 px-2">
                   <input type="text" placeholder="密码" className="input-field w-full text-xs font-mono" value={newAcc.password} onChange={e => setNewAcc({...newAcc, password: e.target.value})} />
                 </td>
+                <td className="py-3 px-2 text-gray-600 text-[10px]">手动</td>
                 <td className="py-3 px-4 text-gray-600">--</td>
                 <td className="py-3 px-4 text-right">
                   <div className="flex justify-end space-x-1">
@@ -95,18 +105,25 @@ export const AccountTable: React.FC<AccountTableProps> = ({ accounts, onAddAccou
             
             {accounts.length === 0 && !isAdding ? (
               <tr>
-                <td colSpan={5} className="text-center py-8 text-gray-600">
-                  <p className="text-xs">暂无账号，点击 + 添加或导入 JSON</p>
+                <td colSpan={6} className="text-center py-8 text-gray-600">
+                  <p className="text-xs">暂无账号，点击 + 添加或导入 JSON / TXT</p>
                 </td>
               </tr>
             ) : (
               accounts.map((acc, index) => (
                 <tr key={acc.id} className="border-b border-white/[0.04] hover:bg-white/[0.02] transition-colors group">
                   <td className="py-2.5 px-4 text-gray-500 font-mono">{index + 1}</td>
-                  <td className="py-2.5 px-4 text-gray-300 font-medium truncate max-w-[180px]" title={acc.email}>
+                  <td className="py-2.5 px-4 text-gray-300 font-medium truncate max-w-[160px]" title={acc.email}>
                     {acc.email.slice(0, 3) + '***@***.com'}
                   </td>
-                  <td className="py-2.5 px-4 text-gray-500 font-mono truncate max-w-[120px]">••••••</td>
+                  <td className="py-2.5 px-4 text-gray-500 font-mono truncate max-w-[100px]">••••••</td>
+                  <td className="py-2.5 px-4 text-center">
+                    {acc.refreshToken ? (
+                      <span className="text-[10px] text-emerald-400" title="已配置 OAuth Token">✅</span>
+                    ) : (
+                      <span className="text-[10px] text-gray-600">❌</span>
+                    )}
+                  </td>
                   <td className="py-2.5 px-4">
                     <span className={`text-[10px] font-medium px-2 py-0.5 rounded-md whitespace-nowrap
                       ${acc.status === 'unused' 

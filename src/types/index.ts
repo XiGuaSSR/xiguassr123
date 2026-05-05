@@ -15,6 +15,8 @@ export interface IAccount {
   id: number;
   email: string;
   password?: string;
+  clientId?: string;        // OAuth2 client_id，用于邮箱API取件
+  refreshToken?: string;    // OAuth2 refresh_token，用于邮箱API取件
   status: 'unused' | 'running' | 'success' | 'failed' | 'banned';
   note?: string;
 }
@@ -37,5 +39,7 @@ export interface IAppConfig {
   duration: string;
   driverMode: 'dom' | 'vision'; // 'dom'=极速DOM驱动, 'vision'=视觉Agent V2
   registerMode?: boolean;        // true=注册模式（新账号），false=登录模式（默认）
+  emailApiBaseUrl?: string;       // 邮箱API基础URL（默认 https://api.appleemail.top）
+  emailApiPassword?: string;      // 邮箱API服务密码
   aiConfig?: IAiConfig;
 }

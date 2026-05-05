@@ -73,7 +73,8 @@ const TitleBar = () => {
 export default function App() {
   const [shots, setShots] = useState<IShot[]>([]);
   const [logs, setLogs] = useState<string[]>([
-    "系统初始化完成。Sidecar 引擎准备就绪。"
+    "Ciallo～(∠・ω< )  欢迎来到 Seedance 2.0 AUTO ！！",
+    "[系统] 引擎就绪。"
   ]);
   const [isRunning, setIsRunning] = useState(false);
   const [showWarning, setShowWarning] = useState(false);
@@ -106,6 +107,8 @@ export default function App() {
     duration: '5s',
     driverMode: 'dom',
     registerMode: false,
+    emailApiBaseUrl: 'https://www.appleemail.top',
+    emailApiPassword: '',
     aiConfig: {
       apiKey: '',
       baseURL: 'https://api.openai.com/v1',
@@ -281,6 +284,48 @@ export default function App() {
     }
   };
 
+  const handleImportAccountsTxt = async () => {
+    try {
+      const selected = await open({
+        multiple: false,
+        filters: [{ name: 'TXT 账号文件', extensions: ['txt'] }]
+      });
+
+      if (selected && typeof selected === 'string') {
+        const fileContent = await readTextFile(selected);
+        const lines = fileContent.split(/\r?\n/).filter(line => line.trim());
+
+        const formattedAccounts: IAccount[] = [];
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i].trim();
+          // 格式：邮箱----密码----client_id----refresh_token
+          const parts = line.split('----');
+          if (parts.length >= 2) {
+            formattedAccounts.push({
+              id: i + 1,
+              email: parts[0] || '',
+              password: parts[1] || '',
+              clientId: parts[2] || '',
+              refreshToken: parts[3] || '',
+              status: 'unused',
+              note: ''
+            });
+          }
+        }
+
+        if (formattedAccounts.length === 0) {
+          throw new Error("未能解析任何有效账号，请检查 TXT 格式。");
+        }
+
+        await storeService.saveAccounts(formattedAccounts);
+        setAccounts(formattedAccounts);
+        addLog(`成功从 TXT 导入 ${formattedAccounts.length} 个账号（含 OAuth Token）。`);
+      }
+    } catch (err) {
+      addLog(`导入 TXT 账号失败: ${String(err)}`);
+    }
+  };
+
   const syncShotsToJson = (updatedShots: IShot[], actionDesc: string) => {
     if (jsonFilePath) {
       const exportData = updatedShots.map(s => ({
@@ -294,6 +339,21 @@ export default function App() {
         .then(() => addLog(`已同步更新工作区：${actionDesc}`))
         .catch(err => addLog(`同步工作区失败: ${String(err)}`));
     }
+  };
+
+  const skipNoise = (text: string): boolean => {
+    if (!text || !text.trim()) return true;
+    // 分隔线
+    if (/^[=\-]{8,}$/.test(text.trim())) return true;
+    // 框架噪音
+    if (/正在初始化.*Playwright/.test(text)) return true;
+    if (/启动任务编排中枢/.test(text)) return true;
+    if (/正在调度技能/.test(text)) return true;
+    // ANSI 转义码
+    if (/\x1b\[/.test(text)) return true;
+    // Call log 调试追踪
+    if (/^Call log:/.test(text.trim())) return true;
+    return false;
   };
 
   const runWorker = async (shotsToRun: IShot[]) => {
@@ -346,7 +406,9 @@ export default function App() {
         });
 
         command.stdout.on('data', line => {
-          addLog(`[${accountLabel}] ${line}`);
+          if (!skipNoise(line)) {
+            addLog(`[${accountLabel}] ${line}`);
+          }
           const statusMatch = line.match(/\[STATUS:([\w-]+):(success|failed|running)\]/);
           if (statusMatch) {
             const [, uuid, status] = statusMatch;
@@ -355,7 +417,9 @@ export default function App() {
         });
 
         command.stderr.on('data', line => {
-          addLog(`[${accountLabel}][ERR] ${line}`);
+          if (!skipNoise(line)) {
+            addLog(`[${accountLabel}][ERR] ${line}`);
+          }
         });
 
         const child = await command.spawn();
@@ -485,6 +549,7 @@ export default function App() {
               onAddAccount={handleAddAccount}
               onDeleteAccount={handleDeleteAccount}
               onImportAccounts={handleImportAccounts}
+              onImportTxt={handleImportAccountsTxt}
               onRefresh={async () => {
                 const refreshed = await storeService.getAccounts();
                 setAccounts(refreshed);
@@ -507,17 +572,30 @@ export default function App() {
                 清空
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto px-4 py-3 text-xs leading-relaxed space-y-1 text-gray-500 antialiased" style={{ fontFamily: "'IBM Plex Mono', monospace" }}>
+            <div className="flex-1 overflow-y-auto px-4 py-3 text-xs leading-relaxed space-y-0.5 text-gray-500 antialiased" style={{ fontFamily: "'IBM Plex Mono', monospace" }}>
               {logs.map((log, idx) => {
                 let colorClass = 'text-gray-500';
-                if (log.includes('失败') || log.includes('Error') || log.includes('停止') || log.includes('💥') || log.includes('❌')) {
+                // 错误 / 阻断
+                if (log.includes('失败') || log.includes('Error') || log.includes('Fatal') || log.includes('💥') || log.includes('❌') || log.includes('⛔') || log.includes('account_banned')) {
                   colorClass = 'text-red-400';
-                } else if (log.includes('成功') || log.includes('✅') || log.includes('🎉')) {
-                  colorClass = 'text-emerald-400';
-                } else if (log.includes('⚠️')) {
+                // 成功 / 完成
+                } else if (log.includes('成功') || log.includes('✅') || log.includes('🎉') || log.includes('注册流程完成')) {
+                  colorClass = 'text-emerald-400 font-semibold';
+                // 关键发现（验证码、登录、跳转）
+                } else if (log.includes('📬') || log.includes('发现验证码') || log.includes('🔓') || log.includes('验证码页面已就绪')) {
+                  colorClass = 'text-yellow-300 font-semibold';
+                // 警告
+                } else if (log.includes('⚠️') || log.includes('🚨') || log.includes('超时') || log.includes('未检测到')) {
                   colorClass = 'text-amber-400';
-                } else if (log.includes('⚡') || log.includes('🤖')) {
-                  colorClass = 'text-cyan-400';
+                // 进度 / 步骤
+                } else if (log.includes('👉') || log.includes('▸') || log.includes('Step') || log.includes('第一步') || log.includes('第二步') || log.includes('第三步') || log.includes('第四步') || log.includes('第五步') || log.includes('第六步') || log.includes('第七步') || log.includes('第八步') || log.includes('第九步') || log.includes('第十步') || log.includes('第十一步')) {
+                  colorClass = 'text-indigo-300';
+                // 系统框架日志（分隔线、初始化）
+                } else if (log.includes('===') || log.includes('初始化') || log.includes('启动') || log.includes('【') || log.includes('Agent')) {
+                  colorClass = 'text-gray-600 text-[10px]';
+                // 普通信息
+                } else if (log.includes('📧') || log.includes('⏳') || log.includes('📊') || log.includes('🌐') || log.includes('🔍') || log.includes('🎂') || log.includes('🤖') || log.includes('⚡') || log.includes('🛡️') || log.includes('🟢') || log.includes('🆕') || log.includes('🛑')) {
+                  colorClass = 'text-cyan-400/70';
                 }
 
                 return (
