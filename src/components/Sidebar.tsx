@@ -311,6 +311,43 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </p>
           </div>
 
+          <div className="mt-3">
+            <p className="text-[10px] text-gray-500 mb-1.5 uppercase tracking-wider">浏览器模式</p>
+            <div className="flex rounded-lg overflow-hidden border border-white/[0.08] text-xs">
+              <button
+                onClick={() => setConfig({ ...config, browserEngine: 'chromium' })}
+                className={`flex-1 py-1.5 font-medium transition-all ${(config.browserEngine || 'chromium') === 'chromium' ? 'bg-indigo-600 text-white' : 'bg-white/[0.03] text-gray-500 hover:text-gray-300'}`}
+              >
+                内置 Chromium
+              </button>
+              <button
+                onClick={() => setConfig({ ...config, browserEngine: 'chrome' })}
+                className={`flex-1 py-1.5 font-medium transition-all ${config.browserEngine === 'chrome' ? 'bg-cyan-600 text-white' : 'bg-white/[0.03] text-gray-500 hover:text-gray-300'}`}
+              >
+                本机 Chrome
+              </button>
+            </div>
+            <p className="text-[9px] text-gray-600 mt-1 leading-tight">
+              本机 Chrome 更接近手动浏览器；内置 Chromium 与本机手动登录不是同一浏览器身份。
+            </p>
+          </div>
+
+          {(config.browserEngine || 'chromium') === 'chrome' && (
+            <div className="mt-3">
+              <p className="text-[10px] text-gray-500 mb-1.5 uppercase tracking-wider">Chrome 路径</p>
+              <input
+                type="text"
+                placeholder="例如：C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
+                value={config.chromePath || ''}
+                onChange={(e) => setConfig({ ...config, chromePath: e.target.value })}
+                className="input-field w-full text-xs"
+              />
+              <p className="text-[9px] text-gray-600 mt-1 leading-tight">
+                请手动填写本机 `chrome.exe` 的完整路径。留空则会回退到内置 Chromium。
+              </p>
+            </div>
+          )}
+
           {/* 全局代理设置 */}
           <div className="mt-4 pt-3 border-t border-white/[0.06]">
             <h2 className="text-[10px] uppercase tracking-widest text-emerald-400/70 font-semibold mb-2.5 flex items-center">

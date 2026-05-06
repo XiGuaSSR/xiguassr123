@@ -51,7 +51,8 @@ async function main() {
     accountId,
     !config.showBrowser,
     targetProxyStr ? parseProxy(targetProxyStr) : null,
-    config.browserEngine || 'chromium'  // 可选 'firefox'，切换引擎绕过 Chromium 专属检测
+    config.browserEngine || 'chromium',  // 可选 'firefox'，切换引擎绕过 Chromium 专属检测
+    config.chromePath || ''
   );
 
 

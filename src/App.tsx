@@ -107,6 +107,8 @@ export default function App() {
     ratio: '16:9',
     duration: '5s',
     driverMode: 'dom',
+    browserEngine: 'chromium',
+    chromePath: '',
     registerMode: false,
     emailApiBaseUrl: 'https://www.appleemail.top',
     emailApiPassword: '',

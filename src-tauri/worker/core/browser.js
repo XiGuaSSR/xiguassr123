@@ -2,7 +2,7 @@ const { chromium, firefox } = require('playwright');
 const path = require('path');
 const fs = require('fs');
 
-async function launchBrowser(accountId, headless = true, proxy = null, engine = 'chromium') {
+async function launchBrowser(accountId, headless = true, proxy = null, engine = 'chromium', chromePath = '') {
   // Keep Chromium profile under src-tauri/user_data_* because .taurignore already excludes it.
   const userDataDir = path.resolve(__dirname, '..', '..', `user_data_${accountId || 'default'}`);
 
@@ -14,6 +14,10 @@ async function launchBrowser(accountId, headless = true, proxy = null, engine = 
     browserType = chromium;
   }
 
+  const executablePath = engine === 'chrome' && chromePath && fs.existsSync(chromePath)
+    ? chromePath
+    : undefined;
+
   const launchBaseOpts = {
     headless,
     args: [
@@ -21,9 +25,14 @@ async function launchBrowser(accountId, headless = true, proxy = null, engine = 
       '--no-zygote',
       '--disable-dev-shm-usage',
       '--window-size=1440,900'
-    ]
+    ],
+    ...(executablePath ? { executablePath } : {})
   };
-  if (engine !== 'firefox') {
+  if (engine === 'chrome' && executablePath) {
+    console.log(`🖥️  使用本机 Chrome: ${executablePath}`);
+  } else if (engine === 'chrome') {
+    console.log('⚠️ 未指定有效的 chrome.exe 路径，将回退到 Playwright 自带 Chromium');
+  } else if (engine !== 'firefox') {
     console.log('🖥️  使用 Playwright 自带 Chromium');
   }
 

@@ -40,6 +40,8 @@ export interface IAppConfig {
   ratio: string;
   duration: string;
   driverMode: 'dom' | 'vision'; // 'dom'=极速DOM驱动, 'vision'=视觉Agent V2
+  browserEngine?: 'chromium' | 'chrome'; // 'chromium'=Playwright 自带 Chromium, 'chrome'=本机 Chrome
+  chromePath?: string;           // 手动指定本机 chrome.exe 路径
   registerMode?: boolean;        // true=注册模式（新账号），false=登录模式（默认）
   emailApiBaseUrl?: string;       // 邮箱API基础URL（默认 https://api.appleemail.top）
   emailApiPassword?: string;      // 邮箱API服务密码
