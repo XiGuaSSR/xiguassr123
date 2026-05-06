@@ -2,21 +2,95 @@ const { chromium, firefox } = require('playwright');
 const path = require('path');
 const fs = require('fs');
 
+function resolveBrowserType(engine) {
+  if (engine === 'firefox') {
+    console.log('🦊 使用 Firefox 引擎');
+    return firefox;
+  }
+
+  console.log('🖥️  使用 Chromium 系内核');
+  return chromium;
+}
+
+function resolveExecutablePath(engine, chromePath) {
+  if (engine !== 'chrome' || !chromePath) {
+    return undefined;
+  }
+
+  if (fs.existsSync(chromePath)) {
+    console.log(`🖥️  使用本机 Chrome: ${chromePath}`);
+    return chromePath;
+  }
+
+  console.log('⚠️ 未指定有效的 chrome.exe 路径，将回退到 Playwright 自带 Chromium');
+  return undefined;
+}
+
+function buildProxyConfig(proxy) {
+  if (!proxy) {
+    return null;
+  }
+
+  if (typeof proxy === 'string') {
+    return { server: proxy };
+  }
+
+  const proxyConfig = { server: proxy.server };
+  if (proxy.username) {
+    proxyConfig.username = proxy.username;
+    proxyConfig.password = proxy.password || '';
+  }
+  return proxyConfig;
+}
+
+async function detectGeoProfile(browserType, launchOptions, proxyConfig) {
+  const fallbackProfile = {
+    timezoneId: 'America/New_York',
+    locale: 'en-US'
+  };
+
+  if (!proxyConfig) {
+    return fallbackProfile;
+  }
+
+  console.log('🌍 正在检测代理 IP 的真实地理位置以匹配时区...');
+
+  let tempBrowser;
+  let tempContext;
+  try {
+    tempBrowser = await browserType.launch({
+      ...launchOptions,
+      headless: true,
+      proxy: proxyConfig
+    });
+    tempContext = await tempBrowser.newContext();
+    const tempPage = await tempContext.newPage();
+    await tempPage.goto('http://ip-api.com/json/', { timeout: 8000, waitUntil: 'domcontentloaded' });
+    const ipData = JSON.parse(await tempPage.textContent('body'));
+
+    const timezoneId = ipData?.timezone || fallbackProfile.timezoneId;
+    const locale = ipData?.countryCode ? `en-${ipData.countryCode}` : fallbackProfile.locale;
+
+    if (ipData?.timezone) {
+      console.log(`📍 检测到 IP 时区: ${timezoneId}`);
+    }
+
+    return { timezoneId, locale };
+  } catch (_) {
+    console.log('⚠️ IP归属地检测超时，将使用默认 US 时区。');
+    return fallbackProfile;
+  } finally {
+    if (tempContext) await tempContext.close().catch(() => {});
+    if (tempBrowser) await tempBrowser.close().catch(() => {});
+  }
+}
+
 async function launchBrowser(accountId, headless = true, proxy = null, engine = 'chromium', chromePath = '') {
   // Keep Chromium profile under src-tauri/user_data_* because .taurignore already excludes it.
   const userDataDir = path.resolve(__dirname, '..', '..', `user_data_${accountId || 'default'}`);
-
-  let browserType;
-  if (engine === 'firefox') {
-    browserType = firefox;
-    console.log('🦊 使用 Firefox 引擎');
-  } else {
-    browserType = chromium;
-  }
-
-  const executablePath = engine === 'chrome' && chromePath && fs.existsSync(chromePath)
-    ? chromePath
-    : undefined;
+  const browserType = resolveBrowserType(engine);
+  const executablePath = resolveExecutablePath(engine, chromePath);
+  const proxyConfig = buildProxyConfig(proxy);
 
   const launchBaseOpts = {
     headless,
@@ -28,55 +102,16 @@ async function launchBrowser(accountId, headless = true, proxy = null, engine = 
     ],
     ...(executablePath ? { executablePath } : {})
   };
-  if (engine === 'chrome' && executablePath) {
-    console.log(`🖥️  使用本机 Chrome: ${executablePath}`);
-  } else if (engine === 'chrome') {
-    console.log('⚠️ 未指定有效的 chrome.exe 路径，将回退到 Playwright 自带 Chromium');
-  } else if (engine !== 'firefox') {
-    console.log('🖥️  使用 Playwright 自带 Chromium');
-  }
 
-  // 动态获取代理 IP 的真实时区和语言
-  let dynamicTimezone = 'America/New_York'; // 默认美国兜底
-  let dynamicLocale = 'en-US';
-  if (proxy) {
-      console.log("🌍 正在检测代理 IP 的真实地理位置以匹配时区...");
-      let tempBrowser;
-      let tempContext;
-      try {
-          const proxyConfig = { server: proxy.server || proxy };
-          if (proxy.username) {
-             proxyConfig.username = proxy.username;
-             proxyConfig.password = proxy.password || '';
-          }
-          tempBrowser = await browserType.launch({ ...launchBaseOpts, headless: true });
-          tempContext = await tempBrowser.newContext({ proxy: proxyConfig });
-          const tempPage = await tempContext.newPage();
-          await tempPage.goto('http://ip-api.com/json/', { timeout: 8000 });
-          const content = await tempPage.innerText('body');
-          const ipData = JSON.parse(content);
-          if (ipData && ipData.timezone) {
-              dynamicTimezone = ipData.timezone;
-              console.log(`📍 检测到 IP 时区: ${dynamicTimezone}`);
-          }
-          if (ipData && ipData.countryCode) {
-              dynamicLocale = `en-${ipData.countryCode}`;
-          }
-      } catch (e) {
-          console.log("⚠️ IP归属地检测超时，将使用默认 US 时区。");
-      } finally {
-          if (tempContext) await tempContext.close().catch(() => {});
-          if (tempBrowser) await tempBrowser.close().catch(() => {});
-      }
-  }
+  const geoProfile = await detectGeoProfile(browserType, launchBaseOpts, proxyConfig);
 
   const contextOpts = {
     ...launchBaseOpts,
     viewport: { width: 1440, height: 900 },
-    locale: dynamicLocale, 
-    timezoneId: dynamicTimezone, 
+    locale: geoProfile.locale,
+    timezoneId: geoProfile.timezoneId,
     permissions: ['geolocation'],
-    colorScheme: 'dark' // 配合手动暗黑模式习惯，防指纹突变
+    colorScheme: 'dark'
   };
 
   // 加载之前手动登录保存的认证状态，作为持久化 Profile 的初始状态。
@@ -92,13 +127,9 @@ async function launchBrowser(accountId, headless = true, proxy = null, engine = 
   }
 
   // 代理配置：格式为 { server: "http://ip:port", username, password }
-  if (proxy && proxy.server) {
-    contextOpts.proxy = { server: proxy.server };
-    if (proxy.username) {
-      contextOpts.proxy.username = proxy.username;
-      contextOpts.proxy.password = proxy.password || '';
-    }
-    console.log(`🌐 [代理] 账号 ${accountId} 使用代理: ${proxy.server.replace(/\/\/.*@/, '//***@')}`);
+  if (proxyConfig) {
+    contextOpts.proxy = proxyConfig;
+    console.log(`🌐 [代理] 账号 ${accountId} 使用代理: ${proxyConfig.server.replace(/\/\/.*@/, '//***@')}`);
   }
 
   let context;
