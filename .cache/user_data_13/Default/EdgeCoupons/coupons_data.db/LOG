@@ -1,0 +1,5 @@
+2026/05/06-18:28:03.823 56f0 Creating DB C:\Users\Administrator\Desktop\jimengAuto\.cache\user_data_13\Default\EdgeCoupons/coupons_data.db since it was missing.
+2026/05/06-18:28:03.865 56f0 Reusing MANIFEST C:\Users\Administrator\Desktop\jimengAuto\.cache\user_data_13\Default\EdgeCoupons/coupons_data.db/MANIFEST-000001
+2026/05/06-18:28:04.186 7388 Level-0 table #5: started
+2026/05/06-18:28:04.191 7388 Level-0 table #5: 682137 bytes OK
+2026/05/06-18:28:04.200 7388 Delete type=0 #3

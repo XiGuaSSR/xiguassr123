@@ -18,6 +18,15 @@ class LoginSkill extends Skill {
 
     // 去除了原先的“Something went wrong”崩溃检测刷新代码，防止误触导致非预期的刷新
 
+    // 提前处理 Cookie 弹窗，防止遮挡底部的 Sign in 按钮
+    try {
+        const cookieAcceptBtn = page.locator('button, [role="button"], span, div').filter({ hasText: /^Accept all$/i }).first();
+        if (await cookieAcceptBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+            console.log("🍪 检测到 Cookie 同意弹窗，正在点击 [Accept all]...");
+            await cookieAcceptBtn.click({ force: true });
+            await page.waitForTimeout(1500);
+        }
+    } catch (e) {}
     // 严格判断登录状态
     console.log("🔍 严格巡检当前账号登录状态...");
     const signInLocator = page.getByText('Sign in', { exact: true }).first();

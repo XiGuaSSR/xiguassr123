@@ -46,7 +46,13 @@ async function main() {
   console.log("🟢 正在初始化 Playwright + Skill AI 自动化框架...");
   console.log("==========================================");
   
-  const { browser, context, page } = await launchBrowser(accountId, !config.showBrowser, accounts[0]?.proxy ? parseProxy(accounts[0].proxy) : null);
+  const targetProxyStr = config.globalProxy || accounts[0]?.proxy;
+  const { browser, context, page } = await launchBrowser(
+    accountId,
+    !config.showBrowser,
+    targetProxyStr ? parseProxy(targetProxyStr) : null,
+    config.browserEngine || 'chromium'  // 可选 'firefox'，切换引擎绕过 Chromium 专属检测
+  );
 
 
   try {

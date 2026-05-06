@@ -57,6 +57,11 @@
           "name": "run-worker",
           "cmd": "node",
           "args": true
+        },
+        {
+          "name": "powershell",
+          "cmd": "powershell",
+          "args": true
         }
       ]
     },
@@ -66,6 +71,11 @@
         {
           "name": "run-worker",
           "cmd": "node",
+          "args": true
+        },
+        {
+          "name": "powershell",
+          "cmd": "powershell",
           "args": true
         }
       ]

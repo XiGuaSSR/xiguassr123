@@ -1,0 +1,5 @@
+user_data_*
+auth_states
+chrome_profile
+*.png
+*.jpg

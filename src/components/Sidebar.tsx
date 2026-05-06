@@ -1,5 +1,6 @@
 import React from 'react';
-import { Play, Square, Download, Trash2, Settings, Terminal, Monitor, Mail, Cpu, Save, Zap, Clapperboard } from 'lucide-react';
+import { Play, Square, Download, Trash2, Settings, Terminal, Monitor, Mail, Cpu, Save, Zap, Clapperboard, Globe } from 'lucide-react';
+import { Command } from '@tauri-apps/plugin-shell';
 import { IAppConfig, IAiConfig } from '../types';
 import { storeService } from '../services/storeService';
 
@@ -88,6 +89,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
       onAddLog(`✅ 已保存模型配置: ${config.aiConfig.name}`);
     } catch (err) {
       onAddLog(`❌ 保存配置失败: ${String(err)}`);
+    }
+  };
+
+  const handleTestProxy = async () => {
+    const proxy = (config.globalProxy || '').trim();
+    if (!proxy) {
+      onAddLog('⚠️ 代理测试中断: 请先填写全局代理地址');
+      return;
+    }
+
+    try {
+      onAddLog(`🌐 开始测试代理出口: ${proxy}`);
+      const cmd = Command.create('run-worker', ['worker/test-proxy.js', proxy]);
+      const output = await cmd.execute();
+      const [ip, countryCode, timezoneId, source] = output.stdout.trim().split('|');
+
+      if (!ip || !timezoneId) {
+        throw new Error(`unexpected proxy response: ${output.stdout.trim()}`);
+      }
+
+      onAddLog(`✅ 代理出口正常: IP ${ip} | 国家 ${countryCode || 'unknown'} | 时区 ${timezoneId} | 来源 ${source || 'unknown'}`);
+    } catch (err) {
+      onAddLog(`❌ 代理测试失败: ${String(err)}`);
     }
   };
 
@@ -285,6 +309,78 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <p className="text-[9px] text-gray-600 mt-1 leading-tight">
               {config.driverMode === 'vision' ? '视觉Agent：截图驱动，适应任意UI变化，消耗更多Token' : '极速DOM：直接操作元素，速度快，Token消耗低'}
             </p>
+          </div>
+
+          {/* 全局代理设置 */}
+          <div className="mt-4 pt-3 border-t border-white/[0.06]">
+            <h2 className="text-[10px] uppercase tracking-widest text-emerald-400/70 font-semibold mb-2.5 flex items-center">
+              <Globe className="w-3 h-3 mr-1.5" /> 网络代理
+            </h2>
+            <div className="flex flex-col space-y-2">
+              <input
+                type="text"
+                placeholder="如: http://127.0.0.1:7890"
+                value={config.globalProxy || ''}
+                onChange={(e) => setConfig({ ...config, globalProxy: e.target.value })}
+                className="input-field w-full min-w-0 text-xs text-emerald-200/90"
+              />
+              <div className="flex flex-col space-y-2">
+                <button
+                  onClick={async () => {
+                    try {
+                      onAddLog('🔍 正在尝试读取系统代理设置...');
+                      const cmd = Command.create('powershell', [
+                        '-Command',
+                        '(Get-ItemProperty -Path "Registry::HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings").ProxyServer'
+                      ]);
+                      const output = await cmd.execute();
+                      const proxyStr = output.stdout.trim();
+                      if (proxyStr) {
+                        const formatted = proxyStr.includes('http') ? proxyStr : `http://${proxyStr}`;
+                        // 存活检测：验证代理端口是否可达
+                        onAddLog(`🔍 检测到注册表代理: ${formatted}，正在验证连通性...`);
+                        try {
+                          const hostPort = proxyStr.includes(':') ? proxyStr : '127.0.0.1:8080';
+                          const [host, port] = hostPort.includes('://') 
+                            ? hostPort.split('://')[1].split(':')
+                            : hostPort.split(':');
+                          const testCmd = Command.create('powershell', [
+                            '-Command',
+                            `(Test-NetConnection -ComputerName ${host} -Port ${port || '7890'} -WarningAction SilentlyContinue).TcpTestSucceeded`
+                          ]);
+                          const testOutput = await testCmd.execute();
+                          if (testOutput.stdout.trim() === 'True') {
+                            setConfig({ ...config, globalProxy: formatted });
+                            onAddLog(`✅ 代理存活，已填入: ${formatted}`);
+                          } else {
+                            onAddLog(`⚠️ 注册表代理 ${formatted} 端口不通（代理软件可能已关闭），请手动确认后填入。`);
+                          }
+                        } catch {
+                          onAddLog(`⚠️ 无法验证代理连通性，已填入注册表值: ${formatted}`);
+                          setConfig({ ...config, globalProxy: formatted });
+                        }
+                      } else {
+                        onAddLog('⚠️ 未检测到系统代理，可能是代理软件未开启或使用了TUN网卡模式。');
+                      }
+                    } catch (e) {
+                      onAddLog(`❌ 获取系统代理失败: ${String(e)}`);
+                    }
+                  }}
+                  className="w-full px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg text-xs font-medium transition-all active:scale-95"
+                >
+                  点击获取
+                </button>
+                <button
+                  onClick={handleTestProxy}
+                  className="w-full px-3 py-1.5 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 rounded-lg text-xs font-medium transition-all active:scale-95"
+                >
+                  测试代理
+                </button>
+              </div>
+              <p className="text-[9px] text-gray-500 leading-tight">
+                Playwright 默认不走系统代理。设置此项将强制所有账号强制走该代理池。
+              </p>
+            </div>
           </div>
         </div>
 

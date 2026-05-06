@@ -1083,19 +1083,65 @@ You MUST reply ONLY with a valid JSON object matching this exact schema:
 
     /**
      * 🍪 Cookie 同意横幅处理 — 零 API 调用
+     * 增强版：覆盖 iframe、Accept All/Decline 变体、多层降级
      */
     async _handleCookieBanner(page) {
         try {
-            // 找 Cookie 横幅里的 Accept 按钮
-            const cookieTexts = ['accept all', 'accept cookies', 'accept', 'agree', 'allow all', 'i accept', '同意', '接受', '允许'];
+            // 第1层：主页面 button 文本匹配
+            const cookieTexts = ['accept all', 'accept cookies', 'accept', 'agree', 'allow all', 'i accept', '同意', '接受', '允许', 'got it', 'ok', 'continue'];
             for (const kw of cookieTexts) {
-                const btn = page.locator('button, [role="button"]')
-                    .filter({ hasText: new RegExp(kw, 'i') })  // 子串匹配，不用 ^$ 锚定
+                const btn = page.locator('button, [role="button"], a[href="#"]')
+                    .filter({ hasText: new RegExp(kw, 'i') })
                     .first();
                 if (await btn.isVisible({ timeout: 300 }).catch(() => false)) {
                     await btn.click({ force: true }).catch(() => {});
                     console.log(`  🍪 Cookie 弹窗已处理: "${kw}"`);
                     await page.waitForTimeout(500);
+                    return;
+                }
+            }
+            // 第2层：iframe 内查找（GDPR 平台常用 iframe 加载 Consent 弹窗）
+            const frames = page.frames();
+            for (const frame of frames) {
+                if (frame === page.mainFrame()) continue;
+                for (const kw of cookieTexts) {
+                    try {
+                        const btn = frame.locator('button, [role="button"]')
+                            .filter({ hasText: new RegExp(kw, 'i') })
+                            .first();
+                        if (await btn.isVisible({ timeout: 200 }).catch(() => false)) {
+                            await btn.click({ force: true }).catch(() => {});
+                            console.log(`  🍪 iframe Cookie 弹窗已处理: "${kw}"`);
+                            await page.waitForTimeout(500);
+                            return;
+                        }
+                    } catch (_) {}
+                }
+            }
+            // 第3层：通用遮罩层关闭（Esc 或点击 body 关闭）
+            const overlaySelectors = [
+                '[id*="cookie" i]', '[class*="cookie" i]', '[id*="consent" i]', '[class*="consent" i]',
+                '[aria-label*="cookie" i]', '[aria-label*="consent" i]', '[id*="gdpr" i]', '[class*="gdpr" i]'
+            ];
+            for (const sel of overlaySelectors) {
+                const overlay = page.locator(sel).first();
+                if (await overlay.isVisible({ timeout: 200 }).catch(() => false)) {
+                    // 先尝试在 overlay 内找 accept 按钮
+                    for (const kw of cookieTexts) {
+                        const innerBtn = overlay.locator('button, [role="button"]')
+                            .filter({ hasText: new RegExp(kw, 'i') })
+                            .first();
+                        if (await innerBtn.isVisible({ timeout: 150 }).catch(() => false)) {
+                            await innerBtn.click({ force: true }).catch(() => {});
+                            console.log(`  🍪 Overlay Cookie 已处理: "${sel}" → "${kw}"`);
+                            await page.waitForTimeout(500);
+                            return;
+                        }
+                    }
+                    // 没有找到 accept 按钮则按 Esc
+                    await page.keyboard.press('Escape').catch(() => {});
+                    console.log(`  🍪 Overlay Cookie 已通过 Esc 关闭: "${sel}"`);
+                    await page.waitForTimeout(300);
                     return;
                 }
             }

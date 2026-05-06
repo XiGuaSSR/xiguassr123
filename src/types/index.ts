@@ -44,4 +44,5 @@ export interface IAppConfig {
   emailApiBaseUrl?: string;       // 邮箱API基础URL（默认 https://api.appleemail.top）
   emailApiPassword?: string;      // 邮箱API服务密码
   aiConfig?: IAiConfig;
+  globalProxy?: string;           // 全局代理地址
 }

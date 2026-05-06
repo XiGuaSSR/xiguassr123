@@ -10,6 +10,16 @@ class AntiPopupSkill extends Skill {
     // 强制等待 2.5 秒，让网站各种慢吞吞的推广弹窗彻底弹出来（动画加载完）
     await this.randomDelay(page, 2000, 3000);
 
+    // 策略 0：特别处理海外版常见的 Cookie 同意弹窗
+    try {
+        const cookieAcceptBtn = page.getByRole('button', { name: /Accept all/i }).first();
+        if (await cookieAcceptBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+            console.log("🍪 检测到 Cookie 同意弹窗，正在点击 [Accept all]...");
+            await cookieAcceptBtn.click({ force: true });
+            await this.randomDelay(page, 800, 1500);
+        }
+    } catch (e) {}
+
     // 关键词库：只放弹窗/推广/引导专属文案，不放通用 UI 词（如 Close/取消），避免误判正常页面元素
     const popupTexts = [
       // Dreamina 专属推广/引导弹窗

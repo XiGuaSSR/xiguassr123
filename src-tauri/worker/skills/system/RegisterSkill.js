@@ -57,6 +57,17 @@ class RegisterSkill extends Skill {
         console.log("⚠️ 网页框架加载超时，正在检查底层是否崩溃...");
     }
 
+    // 提前处理 Cookie 弹窗，防止遮挡底部的 Sign in / 注册组件
+    try {
+        // 使用更宽泛的选择器，并增加等待时间，因为海外网站 Cookie 弹窗可能会延迟 3-5 秒才完全加载
+        const cookieAcceptBtn = page.locator('button, [role="button"], span, div').filter({ hasText: /^Accept all$/i }).first();
+        if (await cookieAcceptBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
+            console.log("🍪 检测到 Cookie 同意弹窗，正在点击 [Accept all]...");
+            await cookieAcceptBtn.click({ force: true });
+            await page.waitForTimeout(1500);
+        }
+    } catch (e) {}
+
     // 严格判断登录状态
     console.log("🔍 巡检当前账号登录状态（注册模式）...");
     const signInLocator = page.getByText('Sign in', { exact: true }).first();
